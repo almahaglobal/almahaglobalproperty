@@ -3,7 +3,7 @@ import { supabase } from './supabase.js';
 const API_BASE_URL = '/api';
 const PROPERTY_COUNTRY_NAMES = {
   AE: 'United Arab Emirates', SA: 'Saudi Arabia', QA: 'Qatar', KW: 'Kuwait', BH: 'Bahrain', OM: 'Oman',
-  IQ: 'Iraq', JO: 'Jordan', EG: 'Egypt', LB: 'Lebanon', MA: 'Morocco', TN: 'Tunisia', GB: 'United Kingdom',
+  IQ: 'Iraq', JO: 'Jordan', EG: 'Egypt', LB: 'Lebanon', MA: 'Morocco', TN: 'Tunisia', TR: 'Turkey', GB: 'United Kingdom',
   FR: 'France', ES: 'Spain', DE: 'Germany', CN: 'China', RU: 'Russia', US: 'United States'
 };
 
@@ -164,6 +164,7 @@ export const ApiService = {
       .order('is_featured', { ascending: false })
       .order('created_at', { ascending: false });
 
+    if (filters.country) query = query.eq('country_code', filters.country);
     if (filters.city) query = query.eq('city', filters.city);
     if (filters.developerId) query = query.eq('developer_id', filters.developerId);
     if (filters.maxPrice) query = query.lte('starting_price', filters.maxPrice);

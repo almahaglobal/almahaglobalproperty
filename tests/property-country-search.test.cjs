@@ -34,6 +34,16 @@ test('country searches use live data, distinguish empty results, and report erro
   await assert.rejects(invalidApi.getProperties({ liveOnly: true }), /Invalid property search response/);
 });
 
+test('off-plan country search filters projects by the selected country', async () => {
+  const calls = [];
+  const api = loadApi({ data: [], error: null }, calls);
+  await api.getOffPlanProjects({ country: 'TR' });
+  assert.ok(calls.some(([field, value]) => field === 'country_code' && value === 'TR'));
+  calls.length = 0;
+  await api.getOffPlanProjects();
+  assert.ok(!calls.some(([field]) => field === 'country_code'));
+});
+
 function createSearchApp(getProperties) {
   const grid = { innerHTML: '', isConnected: true };
   const status = { textContent: '' };
@@ -79,6 +89,23 @@ test('Iraq is searchable and its listing prices retain the Iraqi dinar', async (
   const results = await api.getProperties({ purpose: 'sale', country: 'IQ', liveOnly: true });
   assert.equal(results[0].location, 'Baghdad, Iraq');
   assert.equal(results[0].currency, 'IQD');
+});
+
+test('requested countries are selectable and Turkish listings retain their currency', async () => {
+  const property = { id: 'one', title: 'Home', price: 1000000, currency: 'TRY', image: '', location: 'Istanbul, Turkey' };
+  const screen = createSearchApp(async () => [property]);
+  await screen.app.renderPropertySearchPage('rent');
+  for (const [code, country] of [['KW', 'Kuwait'], ['OM', 'Oman'], ['SA', 'Saudi Arabia'], ['BH', 'Bahrain'], ['JO', 'Jordan'], ['EG', 'Egypt'], ['TN', 'Tunisia'], ['LB', 'Lebanon'], ['TR', 'Turkey']]) {
+    assert.ok(screen.main.innerHTML.includes(`<option value="${code}">${country}</option>`));
+    assert.ok(screen.app.getCities(code).length > 0);
+  }
+  assert.equal(screen.app.getCountryCurrency('TR'), 'TRY');
+  assert.match(screen.grid.innerHTML, /TRY/);
+  assert.match(screen.grid.innerHTML, /1,000,000/);
+  assert.doesNotMatch(screen.grid.innerHTML, /AED/);
+  const api = loadApi({ data: [{ id: 'one', city: 'Istanbul', country_code: 'TR', currency: 'TRY' }], error: null }, []);
+  const results = await api.getProperties({ country: 'TR', liveOnly: true });
+  assert.equal(results[0].location, 'Istanbul, Turkey');
 });
 
 test('search displays a country apology only for an empty successful result', async () => {

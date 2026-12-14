@@ -1,9 +1,15 @@
 import { store } from './store.js';
-import { ApiService } from './api.js?v=20261215-iraq';
+import { ApiService } from './api.js?v=20261215-countries';
 import { supabase } from './supabase.js';
 
 const KYC_QUEUE_DB = 'al-maha-kyc-queue';
 const KYC_QUEUE_STORE = 'documents';
+const PROPERTY_COUNTRIES = [
+  ['AE', 'United Arab Emirates'], ['SA', 'Saudi Arabia'], ['QA', 'Qatar'], ['KW', 'Kuwait'], ['BH', 'Bahrain'], ['OM', 'Oman'],
+  ['IQ', 'Iraq'], ['JO', 'Jordan'], ['EG', 'Egypt'], ['LB', 'Lebanon'], ['MA', 'Morocco'], ['TN', 'Tunisia'], ['TR', 'Turkey'],
+  ['GB', 'United Kingdom'], ['FR', 'France'], ['ES', 'Spain'], ['DE', 'Germany'], ['CN', 'China'], ['RU', 'Russia'], ['US', 'United States']
+];
+const LOCAL_PROPERTY_CURRENCIES = ['SAR', 'QAR', 'KWD', 'BHD', 'OMR', 'IQD', 'JOD', 'EGP', 'LBP', 'MAD', 'TND', 'TRY'];
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, character => ({
@@ -1690,8 +1696,8 @@ class AlMahaApp {
   }
 
   formatPrice(value, currency = store.getState().currency || 'AED') {
-    if (currency === 'IQD') {
-      return new Intl.NumberFormat('en-IQ', { style: 'currency', currency: 'IQD', maximumFractionDigits: 0 }).format(value);
+    if (LOCAL_PROPERTY_CURRENCIES.includes(currency)) {
+      return new Intl.NumberFormat('en', { style: 'currency', currency }).format(value);
     }
     const exchangeRates = store.getState().exchangeRates || { AED: 1.0, USD: 0.27, EUR: 0.25, GBP: 0.21, CNY: 1.96, RUB: 9.3 };
     const rate = exchangeRates[currency] || 1;
@@ -1723,6 +1729,7 @@ class AlMahaApp {
       LB: ['Beirut', 'Jounieh', 'Tripoli', 'Byblos'],
       MA: ['Casablanca', 'Marrakesh', 'Rabat', 'Tangier'],
       TN: ['Tunis', 'Sousse', 'Hammamet', 'Sfax'],
+      TR: ['Istanbul', 'Ankara', 'Izmir', 'Antalya', 'Bursa'],
       GB: ['London', 'Manchester', 'Birmingham', 'Liverpool'],
       FR: ['Paris', 'Nice', 'Lyon', 'Marseille'],
       ES: ['Madrid', 'Barcelona', 'Valencia', 'Malaga'],
@@ -1755,6 +1762,7 @@ class AlMahaApp {
       LB: 'LBP',
       MA: 'MAD',
       TN: 'TND',
+      TR: 'TRY',
       GB: 'GBP',
       FR: 'EUR',
       ES: 'EUR',
@@ -1848,15 +1856,19 @@ class AlMahaApp {
 
     document.body.classList.remove('home-page');
     mainContainer.classList.remove('home-page');
-    mainContainer.innerHTML = `<section class="property-search-page offplan-page"><div class="property-search-heading"><span class="auth-eyebrow">NEW DEVELOPMENTS</span><h1>Off-Plan Projects</h1><p>Explore approved projects, flexible payment plans, and future-ready homes.</p>${canSubmitProject ? '<button class="btn-primary" id="btn-add-offplan-project" type="button">Add Off-Plan Project</button>' : ''}</div><div class="offplan-filter-bar"><input id="offplan-city" type="search" placeholder="City or location"><input id="offplan-budget" type="number" min="0" placeholder="Maximum starting price"><button class="btn-primary" id="btn-offplan-search" type="button">Search projects</button></div><div class="offplan-results" id="offplan-results"><p>Loading projects...</p></div></section>`;
+    mainContainer.innerHTML = `<section class="property-search-page offplan-page"><div class="property-search-heading"><span class="auth-eyebrow">NEW DEVELOPMENTS</span><h1>Off-Plan Projects</h1><p>Explore approved projects, flexible payment plans, and future-ready homes.</p>${canSubmitProject ? '<button class="btn-primary" id="btn-add-offplan-project" type="button">Add Off-Plan Project</button>' : ''}</div><div class="offplan-filter-bar"><select id="offplan-filter-country" aria-label="Country"><option value="">All countries</option>${PROPERTY_COUNTRIES.map(([code, name]) => `<option value="${code}">${name}</option>`).join('')}</select><input id="offplan-city" type="search" placeholder="City or location"><input id="offplan-budget" type="number" min="0" placeholder="Maximum starting price"><button class="btn-primary" id="btn-offplan-search" type="button">Search projects</button></div><div class="offplan-results" id="offplan-results"><p>Loading projects...</p></div></section>`;
 
+    let searchVersion = 0;
     const loadProjects = async () => {
       const resultContainer = document.getElementById('offplan-results');
+      const currentVersion = ++searchVersion;
       try {
         const projects = await ApiService.getOffPlanProjects({
+          country: document.getElementById('offplan-filter-country').value || undefined,
           city: document.getElementById('offplan-city').value.trim() || undefined,
           maxPrice: Number(document.getElementById('offplan-budget').value) || undefined
         });
+        if (currentVersion !== searchVersion || !resultContainer.isConnected) return;
         resultContainer.innerHTML = projects.length ? `<div class="offplan-project-grid">${projects.map(project => `
           <article class="offplan-project-card">
             <img src="${project.hero_image || 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80'}" alt="${project.name}">
@@ -1864,7 +1876,8 @@ class AlMahaApp {
           </article>`).join('')}</div>` : '<p>No approved off-plan projects match these filters yet.</p>';
         resultContainer.querySelectorAll('[data-project-slug]').forEach(button => button.addEventListener('click', () => this.renderOffPlanDetail(button.dataset.projectSlug)));
       } catch (error) {
-        resultContainer.innerHTML = `<p>Unable to load off-plan projects: ${error.message}</p>`;
+        if (currentVersion !== searchVersion || !resultContainer.isConnected) return;
+        resultContainer.textContent = `Unable to load off-plan projects: ${error.message}`;
       }
     };
 
@@ -1904,12 +1917,6 @@ class AlMahaApp {
       return;
     }
 
-    const offPlanCountries = [
-      ['AE', 'United Arab Emirates'], ['SA', 'Saudi Arabia'], ['QA', 'Qatar'], ['KW', 'Kuwait'], ['BH', 'Bahrain'], ['OM', 'Oman'],
-      ['IQ', 'Iraq'], ['JO', 'Jordan'], ['EG', 'Egypt'], ['LB', 'Lebanon'], ['MA', 'Morocco'], ['TN', 'Tunisia'],
-      ['GB', 'United Kingdom'], ['FR', 'France'], ['ES', 'Spain'],
-      ['DE', 'Germany'], ['CN', 'China'], ['RU', 'Russia'], ['US', 'United States']
-    ];
     document.body.classList.remove('home-page');
     mainContainer.classList.remove('home-page');
     mainContainer.innerHTML = `
@@ -1928,7 +1935,7 @@ class AlMahaApp {
             <label class="sell-title-field">Project name *<input name="name" required></label>
             <div class="offplan-country-city-fields">
               <label>Project slug *<input name="slug" pattern="[a-z0-9-]+" placeholder="example-residences" required></label>
-              <label>Country *<select name="country" id="offplan-country" required><option value="" selected disabled>Select country</option>${offPlanCountries.map(([code, name]) => `<option value="${code}">${name}</option>`).join('')}</select></label>
+              <label>Country *<select name="country" id="offplan-country" required><option value="" selected disabled>Select country</option>${PROPERTY_COUNTRIES.map(([code, name]) => `<option value="${code}">${name}</option>`).join('')}</select></label>
               <label class="offplan-city-field"><span id="offplan-city-label">City</span> *<select name="city" id="offplan-city" required disabled><option value="" selected>Select country first</option></select></label>
             </div>
             <label>Area / community *<input name="location" placeholder="e.g. Business Bay" required></label>
@@ -3540,12 +3547,6 @@ class AlMahaApp {
     }
 
     const t = this.getTranslations(store.getState().language || 'en');
-    const sellCountries = [
-      ['AE', 'United Arab Emirates'], ['SA', 'Saudi Arabia'], ['QA', 'Qatar'], ['KW', 'Kuwait'], ['BH', 'Bahrain'], ['OM', 'Oman'],
-      ['IQ', 'Iraq'], ['JO', 'Jordan'], ['EG', 'Egypt'], ['LB', 'Lebanon'], ['MA', 'Morocco'], ['TN', 'Tunisia'],
-      ['GB', 'United Kingdom'], ['FR', 'France'], ['ES', 'Spain'],
-      ['DE', 'Germany'], ['CN', 'China'], ['RU', 'Russia'], ['US', 'United States']
-    ];
     const amenities = [
       'Swimming Pool', 'Gym', 'Balcony', 'Terrace', 'Garden', 'Covered Parking', 'Security', 'CCTV',
       'Central Air Conditioning', 'Built-in Wardrobes', 'Maid Room', 'Driver Room', 'Laundry Room',
@@ -3580,7 +3581,7 @@ class AlMahaApp {
           <div class="auth-fields">
             <label class="sell-title-field">Property title<input name="title" type="text" required></label>
             <label>Property type<select name="type" required><option value="">${t.selectPropertyType}</option><option>Apartment</option><option>Villa</option><option>Townhouse</option><option>Penthouse</option><option>Commercial</option><option>Land</option></select></label>
-            <label>Country<select name="country" id="sell-country" required><option value="" selected disabled>Select country</option>${sellCountries.map(([code, name]) => `<option value="${code}">${name}</option>`).join('')}</select></label>
+            <label>Country<select name="country" id="sell-country" required><option value="" selected disabled>Select country</option>${PROPERTY_COUNTRIES.map(([code, name]) => `<option value="${code}">${name}</option>`).join('')}</select></label>
             <label><span id="sell-city-label">City</span><select name="city" id="sell-city" required disabled><option value="" selected>Select country first</option></select></label>
             <label>Price *<span class="sell-price-field"><span id="sell-price-currency">AED</span><input name="price" type="text" inputmode="numeric" pattern="[0-9]{1,14}" maxlength="14" required></span></label>
             <label>Area (sqft)<input name="area" type="number" min="0" required></label>
@@ -3921,7 +3922,7 @@ class AlMahaApp {
 
     const countryNames = {
       AE: 'United Arab Emirates', SA: 'Saudi Arabia', QA: 'Qatar', KW: 'Kuwait', BH: 'Bahrain', OM: 'Oman',
-      IQ: 'Iraq', JO: 'Jordan', EG: 'Egypt', LB: 'Lebanon', MA: 'Morocco', TN: 'Tunisia',
+      IQ: 'Iraq', JO: 'Jordan', EG: 'Egypt', LB: 'Lebanon', MA: 'Morocco', TN: 'Tunisia', TR: 'Turkey',
       GB: 'United Kingdom', FR: 'France', ES: 'Spain',
       DE: 'Germany', CN: 'China', RU: 'Russia', US: 'United States'
     };
@@ -4473,10 +4474,7 @@ class AlMahaApp {
 
     const state = store.getState();
     const t = this.getTranslations(state.language || 'en');
-    const countryOptions = [
-      ['AE', 'United Arab Emirates'], ['IQ', 'Iraq'], ['GB', 'United Kingdom'], ['FR', 'France'], ['ES', 'Spain'],
-      ['DE', 'Germany'], ['CN', 'China'], ['RU', 'Russia'], ['US', 'United States']
-    ].map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
+    const countryOptions = PROPERTY_COUNTRIES.map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
 
     document.body.classList.remove('home-page');
     mainContainer.classList.remove('home-page');
@@ -4573,7 +4571,7 @@ class AlMahaApp {
           <div class="listing-card">
             <div class="listing-image-container"><button class="listing-gallery-trigger" type="button" data-property-action="gallery" data-property-id="${escapeHtml(p.id)}" aria-label="View photos for ${escapeHtml(p.title)}"><img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}"></button>${p.verified ? `<span class="badge-verified">✓ ${t.verified}</span>` : ''}</div>
             <div class="listing-content">
-              <div class="listing-price">${this.formatPrice(p.price, p.currency === 'IQD' ? p.currency : state.currency)}</div>
+              <div class="listing-price">${this.formatPrice(p.price, LOCAL_PROPERTY_CURRENCIES.includes(p.currency) ? p.currency : state.currency)}</div>
               <div class="listing-features"><span>${p.bedrooms} ${t.beds}</span><span>${p.bathrooms} ${t.baths}</span><span>${p.areaSqft} ${t.sqft}</span></div>
               <h3 class="listing-title">${p.title}</h3>
               <div class="listing-location">${escapeHtml(p.location)}</div>
@@ -4797,7 +4795,7 @@ class AlMahaApp {
                 ${p.verified ? `<span class="badge-verified">✓ ${t.verified}</span>` : ''}
               </div>
               <div class="listing-content">
-                <div class="listing-price">${this.formatPrice(p.price, p.currency === 'IQD' ? p.currency : state.currency)}</div>
+                <div class="listing-price">${this.formatPrice(p.price, LOCAL_PROPERTY_CURRENCIES.includes(p.currency) ? p.currency : state.currency)}</div>
                 <div class="listing-features">
                   <span>${p.bedrooms} ${t.beds}</span>
                   <span>${p.bathrooms} ${t.baths}</span>

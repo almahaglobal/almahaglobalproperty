@@ -863,17 +863,24 @@ button, input, select {
 
 .offplan-filter-bar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
   gap: 12px;
   margin: 28px 0;
 }
 
-.offplan-filter-bar input {
+.offplan-filter-bar input,
+.offplan-filter-bar select {
   width: 100%;
   padding: 12px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
+}
+
+@media (max-width: 768px) {
+  .offplan-filter-bar {
+    grid-template-columns: 1fr;
+  }
 }
 
 .offplan-project-grid {
