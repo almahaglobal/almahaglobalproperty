@@ -267,6 +267,46 @@ button, input, select {
   gap: 8px;
 }
 
+.profile-inquiry-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.profile-inquiry-card {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+}
+
+.profile-inquiry-heading {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.profile-inquiry-heading h3 {
+  margin: 4px 0;
+  font-size: 1rem;
+}
+
+.profile-inquiry-heading p,
+.profile-inquiry-contact,
+.profile-inquiry-waiting {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.profile-inquiry-contact {
+  margin: 10px 0;
+}
+
+.profile-inquiry-waiting {
+  margin-top: 12px;
+}
+
 .profile-whatsapp-row {
   display: flex;
   align-items: center;
@@ -345,7 +385,8 @@ button, input, select {
   }
 
   .profile-header,
-  .profile-panel-header {
+  .profile-panel-header,
+  .profile-inquiry-heading {
     flex-direction: column;
     gap: 14px;
   }

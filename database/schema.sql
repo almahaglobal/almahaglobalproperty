@@ -159,10 +159,16 @@ CREATE TABLE property_inquiries (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     property_id UUID REFERENCES properties(id) ON DELETE CASCADE,
     agent_id UUID REFERENCES agents(id) ON DELETE SET NULL,
+    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
     name VARCHAR(255) NOT NULL,
     phone VARCHAR(50) NOT NULL,
     email VARCHAR(255) NOT NULL,
     message TEXT,
     status VARCHAR(50) DEFAULT 'new',
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    reply_body TEXT,
+    replied_at TIMESTAMP WITH TIME ZONE,
+    replied_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT property_inquiries_reply_body_length_check
+        CHECK (reply_body IS NULL OR char_length(btrim(reply_body)) BETWEEN 1 AND 10000)
 );
