@@ -15,6 +15,13 @@ function escapeHtml(value) {
   })[character]);
 }
 
+function normalizeWhatsAppNumber(value) {
+  const number = String(value ?? '').trim();
+  if (!/^\+?[0-9\s().-]+$/.test(number)) return null;
+  const digits = number.replace(/[^0-9]/g, '').replace(/^00/, '');
+  return /^[1-9][0-9]{1,14}$/.test(digits) ? digits : null;
+}
+
 function safeHttpUrl(value) {
   try {
     const url = new URL(value);
@@ -973,6 +980,7 @@ class AlMahaApp {
       return;
     }
     const user = await this.refreshUserProfile(cachedUser) || cachedUser;
+    const whatsappNumberForLink = normalizeWhatsAppNumber(user.whatsapp);
 
      const isSeller = ['owner', 'agent'].includes(user.role);
     const verificationStatus = user.verificationStatus || 'pending_verification';
@@ -1104,13 +1112,14 @@ class AlMahaApp {
                 <div><span>Account type</span><strong>${user.role}</strong></div>
               </div>
               <div class="profile-whatsapp-row" id="profile-whatsapp-row">
-                <div><span>WhatsApp number</span><strong>${user.whatsapp || 'Not provided'}</strong></div>
-                ${user.whatsapp
-                  ? `<a class="btn-outline btn-whatsapp" href="https://wa.me/${user.whatsapp.replace(/[^0-9]/g, '')}" target="_blank" rel="noopener">Chat on WhatsApp</a>`
-                  : '<button class="btn-outline btn-whatsapp" id="btn-add-whatsapp" type="button">Add WhatsApp number</button>'}
+                <div><span>WhatsApp number</span><strong>${escapeHtml(user.whatsapp || 'Not provided')}</strong></div>
+                ${whatsappNumberForLink
+                  ? `<a class="btn-outline btn-whatsapp" href="https://wa.me/${whatsappNumberForLink}" target="_blank" rel="noopener">Chat on WhatsApp</a>`
+                  : `<button class="btn-outline btn-whatsapp" id="btn-add-whatsapp" type="button">${user.whatsapp ? 'Correct WhatsApp number' : 'Add WhatsApp number'}</button>`}
               </div>
+              ${user.whatsapp && !whatsappNumberForLink ? '<p class="auth-status">Enter a WhatsApp number with its international country code.</p>' : ''}
               <form class="profile-whatsapp-form" id="profile-whatsapp-form" hidden>
-                <label>WhatsApp number<input name="whatsappNumber" type="tel" placeholder="e.g. +971501234567" value="${user.whatsapp || ''}" required></label>
+                <label>WhatsApp number<input name="whatsappNumber" type="tel" placeholder="e.g. +971501234567" value="${escapeHtml(user.whatsapp || '')}" required></label>
                 <button class="btn-primary" type="submit">Save</button>
                 <p class="auth-status" id="profile-whatsapp-status" role="status"></p>
               </form>
@@ -1166,6 +1175,7 @@ class AlMahaApp {
       submitButton.disabled = true;
       status.textContent = 'Saving...';
       try {
+        if (!normalizeWhatsAppNumber(whatsappNumber)) throw new Error('Enter a WhatsApp number with its international country code.');
         await ApiService.updateWhatsappNumber(user.id, whatsappNumber);
         store.setState({ user: { ...user, whatsapp: whatsappNumber } });
         this.renderUserProfilePage();
@@ -4329,8 +4339,10 @@ class AlMahaApp {
             const { data, error } = await supabase.rpc('get_property_whatsapp', { target_property_id: property.id });
             if (error) throw error;
             if (!data) throw new Error('The dealer has not added a WhatsApp number. Please send a message instead.');
+            const whatsappNumber = normalizeWhatsAppNumber(data);
+            if (!whatsappNumber) throw new Error("The dealer's WhatsApp number needs an international country code. Please send a message instead.");
             const text = encodeURIComponent(`Hello, I'm interested in "${property.title}" (ref ${property.reference || property.reference_number || property.id}).`);
-            const url = `https://wa.me/${data}?text=${text}`;
+            const url = `https://wa.me/${whatsappNumber}?text=${text}`;
             if (chatWindow) { chatWindow.opener = null; chatWindow.location.href = url; } else { window.location.href = url; }
             whatsappStatus.textContent = '';
           } catch (error) {
