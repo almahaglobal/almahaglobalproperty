@@ -314,11 +314,9 @@ class AlMahaApp {
           message: form.elements.message.value.trim()
         });
         if (error) throw error;
-        form.reset();
-        status.textContent = 'Your message has been sent. Our team will reply by email.';
+        this.showMessageConfirmation(status, 'Your message has been sent. Our team will reply by email.');
       } catch (error) {
         status.textContent = error.message || 'Unable to send your message. Please try again.';
-      } finally {
         submitButton.disabled = false;
       }
     });
@@ -607,7 +605,7 @@ class AlMahaApp {
       </section>
     `;
 
-    this.bindPropertyInquiryReplyForms(mainContainer, () => this.renderAdminVerificationPage(this.adminActiveTab));
+    this.bindPropertyInquiryReplyForms(mainContainer);
 
     mainContainer.querySelectorAll('[data-admin-tab]').forEach(button => {
       button.addEventListener('click', () => {
@@ -945,7 +943,21 @@ class AlMahaApp {
     return `${earlierReply}${thread}<form class="admin-contact-reply-form" data-inquiry-reply data-inquiry-id="${escapeHtml(inquiry.id)}"><label>Message<textarea name="replyBody" rows="4" maxlength="10000" required placeholder="Write a message"></textarea></label><button class="btn-primary" type="submit">Send message</button><p class="admin-contact-reply-status" role="status"></p></form>`;
   }
 
-  bindPropertyInquiryReplyForms(container, onReplySent) {
+  showMessageConfirmation(status, message, overlay = null) {
+    status.textContent = `${message} Returning to the home page...`;
+    setTimeout(async () => {
+      if (!status.isConnected) return;
+      try {
+        await this.renderHomepage();
+        overlay?.remove();
+      } catch (error) {
+        console.error('Unable to return to the home page:', error);
+        status.textContent = `${message} Unable to return to the home page. Please use the Home link.`;
+      }
+    }, 2500);
+  }
+
+  bindPropertyInquiryReplyForms(container) {
     container.querySelectorAll('[data-inquiry-reply]').forEach(form => {
       form.addEventListener('submit', async event => {
         event.preventDefault();
@@ -969,12 +981,7 @@ class AlMahaApp {
           return;
         }
 
-        try {
-          await onReplySent();
-        } catch (error) {
-          status.textContent = `Message saved, but the inbox could not be refreshed: ${error.message || 'Please reload the page.'}`;
-          submitButton.disabled = false;
-        }
+        this.showMessageConfirmation(status, 'Message sent.');
       });
     });
   }
@@ -1157,7 +1164,7 @@ class AlMahaApp {
     document.querySelector('[data-profile-action="messages"]')?.addEventListener('click', () => {
       document.getElementById('profile-messages-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
-    this.bindPropertyInquiryReplyForms(mainContainer, () => this.renderUserProfilePage());
+    this.bindPropertyInquiryReplyForms(mainContainer);
     mainContainer.querySelectorAll('[data-edit-property]').forEach(button => {
       button.addEventListener('click', () => this.renderPropertyEditPage(button.dataset.editProperty));
     });
@@ -2118,11 +2125,9 @@ class AlMahaApp {
             message, consent: true
           });
           if (error) throw error;
-          status.textContent = 'Enquiry sent. Continue the conversation in Messages in your profile.';
-          formElement.reset();
+          this.showMessageConfirmation(status, 'Enquiry sent. Continue the conversation in Messages in your profile.');
         } catch (error) {
           status.textContent = error.message || 'Unable to send the enquiry.';
-        } finally {
           submitButton.disabled = false;
         }
       });
@@ -4343,6 +4348,7 @@ class AlMahaApp {
           // Open the tab synchronously so popup blockers allow it, then set the URL after the lookup.
           const chatWindow = window.open('', '_blank');
           try {
+            if (!chatWindow) throw new Error('Unable to open WhatsApp. Allow pop-ups and try again.');
             const { data, error } = await supabase.rpc('get_property_whatsapp', { target_property_id: property.id });
             if (error) throw error;
             if (!data) throw new Error('The dealer has not added a WhatsApp number. Please send a message instead.');
@@ -4350,12 +4356,12 @@ class AlMahaApp {
             if (!whatsappNumber) throw new Error("The dealer's WhatsApp number needs an international country code. Please send a message instead.");
             const message = `Hello, I'm interested in "${property.title}" (ref ${property.reference || property.reference_number || property.id}).`;
             const url = getPropertyWhatsAppUrl(whatsappNumber, message, navigator.userAgent);
-            if (chatWindow) { chatWindow.opener = null; chatWindow.location.href = url; } else { window.location.href = url; }
-            whatsappStatus.textContent = '';
+            chatWindow.opener = null;
+            chatWindow.location.href = url;
+            this.showMessageConfirmation(whatsappStatus, 'WhatsApp link opened. Send your message in WhatsApp.', overlay);
           } catch (error) {
             chatWindow?.close();
             whatsappStatus.textContent = error.message || 'Unable to open WhatsApp.';
-          } finally {
             button.disabled = false;
           }
         });
@@ -4416,8 +4422,7 @@ class AlMahaApp {
             consent: form.elements.consent.checked
           });
           if (error) throw error;
-          status.textContent = 'Request sent. Continue the conversation in Messages in your profile.';
-          form.reset();
+          this.showMessageConfirmation(status, 'Request sent. Continue the conversation in Messages in your profile.', overlay);
         } catch (error) {
           status.textContent = error.message || 'Unable to send your request. Please try again.';
           submitButton.disabled = false;

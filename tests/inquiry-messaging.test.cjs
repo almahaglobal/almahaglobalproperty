@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function createApp(supabase = {}) {
+function createApp(supabase = {}, setTimeout = () => {}) {
   const file = path.join(__dirname, '..', 'src', 'js', 'app.js');
   const source = fs.readFileSync(file, 'utf8')
     .replace(/^import .*;\r?\n/gm, '')
@@ -13,7 +13,8 @@ function createApp(supabase = {}) {
     supabase,
     document: { addEventListener() {} },
     window: {},
-    console
+    console,
+    setTimeout
   };
   vm.runInNewContext(`${source}\nglobalThis.App = AlMahaApp;`, context, { filename: file });
   return Object.create(context.App.prototype);
@@ -69,4 +70,57 @@ test('loads all message pages and reports query errors', async () => {
     async range() { return { data: null, error: new Error('inbox unavailable') }; }
   });
   await assert.rejects(app.loadInquiryMessages([{ id: 'thread', user_id: 'buyer' }]), /inbox unavailable/);
+});
+
+test('confirms a sent message, then returns home and closes its overlay', async () => {
+  let scheduled;
+  const app = createApp({}, (callback, delay) => {
+    assert.equal(delay, 2500);
+    scheduled = callback;
+  });
+  let homeVisits = 0;
+  let overlayRemoved = false;
+  app.renderHomepage = async () => { homeVisits++; };
+  const status = { textContent: '', isConnected: true };
+  const overlay = { remove() { overlayRemoved = true; } };
+  app.showMessageConfirmation(status, 'Message sent.', overlay);
+  assert.match(status.textContent, /Message sent.*Returning/);
+  assert.equal(homeVisits, 0);
+  await scheduled();
+  assert.equal(homeVisits, 1);
+  assert.equal(overlayRemoved, true);
+
+  status.isConnected = false;
+  await scheduled();
+  assert.equal(homeVisits, 1);
+});
+
+test('website reply shows confirmation only after a successful insert', async () => {
+  let handler;
+  let insertError = null;
+  const client = {
+    from() {
+      return { insert: async () => ({ error: insertError }) };
+    }
+  };
+  const app = createApp(client);
+  const status = { textContent: '' };
+  const button = { disabled: false };
+  const form = {
+    elements: { replyBody: { value: 'Hello' } },
+    dataset: { inquiryId: 'thread' },
+    querySelector(selector) { return selector === 'button[type="submit"]' ? button : status; },
+    addEventListener(_event, callback) { handler = callback; }
+  };
+  app.bindPropertyInquiryReplyForms({ querySelectorAll: () => [form] });
+
+  insertError = new Error('Could not send');
+  await handler({ preventDefault() {} });
+  assert.equal(status.textContent, 'Could not send');
+  assert.equal(button.disabled, false);
+
+  insertError = null;
+  await handler({ preventDefault() {} });
+  assert.match(status.textContent, /Message sent.*Returning/);
+  assert.equal(button.disabled, true);
 });
