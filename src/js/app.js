@@ -22,6 +22,13 @@ function normalizeWhatsAppNumber(value) {
   return /^[1-9][0-9]{1,14}$/.test(digits) ? digits : null;
 }
 
+function getPropertyWhatsAppUrl(number, message, userAgent) {
+  const text = encodeURIComponent(message);
+  return /Android|iPhone|iPad|iPod/i.test(userAgent)
+    ? `https://wa.me/${number}?text=${text}`
+    : `https://web.whatsapp.com/send?phone=${number}&text=${text}`;
+}
+
 function safeHttpUrl(value) {
   try {
     const url = new URL(value);
@@ -4341,8 +4348,8 @@ class AlMahaApp {
             if (!data) throw new Error('The dealer has not added a WhatsApp number. Please send a message instead.');
             const whatsappNumber = normalizeWhatsAppNumber(data);
             if (!whatsappNumber) throw new Error("The dealer's WhatsApp number needs an international country code. Please send a message instead.");
-            const text = encodeURIComponent(`Hello, I'm interested in "${property.title}" (ref ${property.reference || property.reference_number || property.id}).`);
-            const url = `https://wa.me/${whatsappNumber}?text=${text}`;
+            const message = `Hello, I'm interested in "${property.title}" (ref ${property.reference || property.reference_number || property.id}).`;
+            const url = getPropertyWhatsAppUrl(whatsappNumber, message, navigator.userAgent);
             if (chatWindow) { chatWindow.opener = null; chatWindow.location.href = url; } else { window.location.href = url; }
             whatsappStatus.textContent = '';
           } catch (error) {
