@@ -143,7 +143,8 @@ class AlMahaApp {
       phone: profileData?.phone || profileData?.mobile_phone || user.user_metadata?.phone || user.phone || '',
       whatsapp: profileData?.whatsapp_number || user.user_metadata?.whatsapp_number || user.whatsapp || '',
       role: profileData?.role || user.user_metadata?.role || user.role || 'buyer',
-      verificationStatus: profileData?.verification_status || user.user_metadata?.verification_status || user.verificationStatus || 'pending_verification'
+      verificationStatus: profileData?.verification_status || user.user_metadata?.verification_status || user.verificationStatus || 'pending_verification',
+      emailConfirmed: Boolean(user.email_confirmed_at || user.emailConfirmed)
     };
 
     store.setState({ user: nextUser });
@@ -175,7 +176,8 @@ class AlMahaApp {
         phone: profile.data?.phone || profile.data?.mobile_phone || user.user_metadata?.phone || '',
         whatsapp: profile.data?.whatsapp_number || user.user_metadata?.whatsapp_number || '',
         role: profileRole,
-        verificationStatus: profileVerificationStatus
+        verificationStatus: profileVerificationStatus,
+        emailConfirmed: Boolean(user.email_confirmed_at)
       }
     });
     this.initHeader();
@@ -352,8 +354,7 @@ class AlMahaApp {
         .limit(100),
       supabase
         .from('property_inquiries')
-        .select('id, property_id, user_id, name, phone, email, message, status, reply_body, replied_at, created_at')
-        .not('property_id', 'is', null)
+        .select('id, property_id, project_id, user_id, name, message, status, reply_body, replied_at, created_at, projects(name)')
         .order('created_at', { ascending: false })
         .limit(100)
     ]);
@@ -362,6 +363,15 @@ class AlMahaApp {
     const projects = projectsResult.data || [];
     const contactMessages = contactMessagesResult.data || [];
     const propertyInquiries = propertyInquiriesResult.data || [];
+    let inquiryMessages = new Map();
+    let inquiryMessagesError = null;
+    if (!propertyInquiriesResult.error) {
+      try {
+        inquiryMessages = await this.loadInquiryMessages(propertyInquiries);
+      } catch (error) {
+        inquiryMessagesError = error;
+      }
+    }
     const propertiesById = new Map(properties.map(property => [property.id, property]));
     const accountIds = accounts.map(account => account.id);
     const propertyIds = properties.map(property => property.id);
@@ -546,15 +556,12 @@ class AlMahaApp {
 
     const propertyInquiryCards = propertyInquiries.map(inquiry => {
       const property = propertiesById.get(inquiry.property_id);
-      const subject = `Property inquiry: ${property?.title || 'Published listing'}`;
-      const replyUrl = `mailto:${encodeURIComponent(inquiry.email)}?subject=${encodeURIComponent(`Re: ${subject}`)}`;
-      const replyMarkup = inquiry.reply_body
-        ? `<div class="admin-contact-reply-history"><strong>Reply in profile inbox</strong><p>${escapeHtml(inquiry.reply_body)}</p><small>${escapeHtml(new Date(inquiry.replied_at).toLocaleString())}</small></div>`
-        : inquiry.user_id
-          ? `<form class="admin-contact-reply-form" data-inquiry-reply data-inquiry-id="${escapeHtml(inquiry.id)}"><label>Reply in the customer's website inbox<textarea name="replyBody" rows="5" maxlength="10000" required placeholder="Write your reply to ${escapeHtml(inquiry.name)}"></textarea></label><div class="admin-review-actions"><button class="btn-primary" type="submit">Send reply</button></div><p class="admin-contact-reply-status" role="status"></p></form>`
-          : `<div class="admin-review-actions"><a class="btn-outline" href="${escapeHtml(replyUrl)}">Reply to customer by email</a></div>`;
+      const inquiryTitle = property?.title || inquiry.projects?.name || 'Property listing';
+      const replyMarkup = inquiryMessagesError
+        ? `<p class="admin-query-error" role="alert">Unable to load conversation: ${escapeHtml(inquiryMessagesError.message)}</p>`
+        : this.renderInquiryConversation(inquiry, inquiryMessages.get(inquiry.id) || [], adminUser);
       return `<article class="admin-review-card">
-        <div class="admin-review-card-heading"><div><span class="admin-record-type">Property inquiry · ${escapeHtml(inquiry.status || 'new')}</span><h2>${escapeHtml(property?.title || 'Property listing')}</h2><p>${property ? `Reference ${escapeHtml(property.reference_number)} · ` : ''}${escapeHtml(inquiry.name)} · ${escapeHtml(inquiry.email)}${inquiry.phone ? ` · ${escapeHtml(inquiry.phone)}` : ''}</p></div><span class="admin-status">${escapeHtml(new Date(inquiry.created_at).toLocaleString())}</span></div>
+        <div class="admin-review-card-heading"><div><span class="admin-record-type">Property inquiry</span><h2>${escapeHtml(inquiryTitle)}</h2><p>${property ? `Reference ${escapeHtml(property.reference_number)} · ` : ''}${escapeHtml(inquiry.name)}</p></div><span class="admin-status">${escapeHtml(new Date(inquiry.created_at).toLocaleString())}</span></div>
         <p class="admin-contact-message">${escapeHtml(inquiry.message || 'The customer requested property information.')}</p>
         ${replyMarkup}
       </article>`;
@@ -568,7 +575,7 @@ class AlMahaApp {
       </article>`;
     });
 
-    const queueErrors = [accountsResult.error, propertiesResult.error, projectsResult.error, contactMessagesResult.error, propertyInquiriesResult.error, accountDocumentsResult.error, propertyDocumentsResult.error, propertyMediaResult.error, ownersResult.error].filter(Boolean);
+    const queueErrors = [accountsResult.error, propertiesResult.error, projectsResult.error, contactMessagesResult.error, propertyInquiriesResult.error, inquiryMessagesError, accountDocumentsResult.error, propertyDocumentsResult.error, propertyMediaResult.error, ownersResult.error].filter(Boolean);
     const errorMarkup = queueErrors.length ? `<p class="admin-query-error" role="alert">Some queues could not be loaded: ${escapeHtml(queueErrors.map(error => error.message).join(' · '))}</p>` : '';
     const tabButton = (id, label, count) => `<button class="admin-tab" type="button" role="tab" id="admin-tab-${id}" aria-controls="admin-panel-${id}" aria-selected="${this.adminActiveTab === id}" data-admin-tab="${id}">${label}<span>${count}</span></button>`;
     const panel = (id, content) => `<section class="admin-panel" id="admin-panel-${id}" role="tabpanel" aria-labelledby="admin-tab-${id}" data-admin-panel="${id}" ${this.adminActiveTab !== id ? 'hidden' : ''}>${content || `<p class="admin-empty-state">No items need review.</p>`}</section>`;
@@ -586,7 +593,7 @@ class AlMahaApp {
       </section>
     `;
 
-    this.bindPropertyInquiryReplyForms(mainContainer, adminUser, () => this.renderAdminVerificationPage(this.adminActiveTab));
+    this.bindPropertyInquiryReplyForms(mainContainer, () => this.renderAdminVerificationPage(this.adminActiveTab));
 
     mainContainer.querySelectorAll('[data-admin-tab]').forEach(button => {
       button.addEventListener('click', () => {
@@ -880,7 +887,51 @@ class AlMahaApp {
     });
   }
 
-  bindPropertyInquiryReplyForms(container, user, onReplySent) {
+  canUseInquiryMessaging(user) {
+    return Boolean(user?.id && user.emailConfirmed && user.verificationStatus === 'approved');
+  }
+
+  async loadInquiryMessages(inquiries) {
+    const messagesByInquiry = new Map();
+    const inquiryIds = inquiries.filter(inquiry => inquiry.user_id).map(inquiry => inquiry.id);
+    if (!inquiryIds.length) return messagesByInquiry;
+
+    const pageSize = 1000;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await supabase.from('property_inquiry_messages')
+        .select('id, inquiry_id, sender_id, body, created_at')
+        .in('inquiry_id', inquiryIds)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(offset, offset + pageSize - 1);
+      if (error) throw error;
+      for (const message of data) {
+        if (!messagesByInquiry.has(message.inquiry_id)) messagesByInquiry.set(message.inquiry_id, []);
+        messagesByInquiry.get(message.inquiry_id).push(message);
+      }
+      if (data.length < pageSize) break;
+    }
+    return messagesByInquiry;
+  }
+
+  renderInquiryConversation(inquiry, messages, user) {
+    const earlierReply = inquiry.reply_body
+      ? `<div class="admin-contact-reply-history"><strong>Earlier reply from the listing team</strong><p>${escapeHtml(inquiry.reply_body)}</p><small>${escapeHtml(new Date(inquiry.replied_at).toLocaleString())}</small></div>`
+      : '';
+    const thread = messages.map(message => {
+      const sender = message.sender_id === user.id ? 'You' : message.sender_id === inquiry.user_id ? 'Customer' : 'Listing team';
+      return `<div class="admin-contact-reply-history"><strong>${sender}</strong><p>${escapeHtml(message.body)}</p><small>${escapeHtml(new Date(message.created_at).toLocaleString())}</small></div>`;
+    }).join('');
+    if (!inquiry.user_id) {
+      return `${earlierReply}${thread}<p class="profile-inquiry-waiting">This older enquiry is not linked to an account and cannot use website messaging.</p>`;
+    }
+    if (!this.canUseInquiryMessaging(user)) {
+      return `${earlierReply}${thread}<p class="profile-inquiry-waiting">Confirm your email and obtain account approval to send messages.</p>`;
+    }
+    return `${earlierReply}${thread}<form class="admin-contact-reply-form" data-inquiry-reply data-inquiry-id="${escapeHtml(inquiry.id)}"><label>Message<textarea name="replyBody" rows="4" maxlength="10000" required placeholder="Write a message"></textarea></label><button class="btn-primary" type="submit">Send message</button><p class="admin-contact-reply-status" role="status"></p></form>`;
+  }
+
+  bindPropertyInquiryReplyForms(container, onReplySent) {
     container.querySelectorAll('[data-inquiry-reply]').forEach(form => {
       form.addEventListener('submit', async event => {
         event.preventDefault();
@@ -893,24 +944,13 @@ class AlMahaApp {
         }
 
         submitButton.disabled = true;
-        status.textContent = 'Sending reply to the website inbox...';
+        status.textContent = 'Sending message...';
         try {
-          const now = new Date().toISOString();
-          const { data, error } = await supabase.from('property_inquiries')
-            .update({
-              reply_body: replyBody,
-              status: 'replied',
-              replied_at: now,
-              replied_by: user.id
-            })
-            .eq('id', form.dataset.inquiryId)
-            .is('reply_body', null)
-            .select('id')
-            .maybeSingle();
+          const { error } = await supabase.from('property_inquiry_messages')
+            .insert({ inquiry_id: form.dataset.inquiryId, body: replyBody });
           if (error) throw error;
-          if (!data) throw new Error('This inquiry has already received a reply or is no longer available.');
         } catch (error) {
-          status.textContent = error.message || 'Unable to send the reply.';
+          status.textContent = error.message || 'Unable to send the message.';
           submitButton.disabled = false;
           return;
         }
@@ -918,7 +958,7 @@ class AlMahaApp {
         try {
           await onReplySent();
         } catch (error) {
-          status.textContent = `Reply saved, but the inbox could not be refreshed: ${error.message || 'Please reload the page.'}`;
+          status.textContent = `Message saved, but the inbox could not be refreshed: ${error.message || 'Please reload the page.'}`;
           submitButton.disabled = false;
         }
       });
@@ -943,13 +983,22 @@ class AlMahaApp {
         ? 'Complete verification'
         : 'Register as owner';
 
-     const inquiriesResult = await supabase.from('property_inquiries')
-       .select('id, user_id, property_id, project_id, name, email, message, status, reply_body, replied_at, created_at, properties(title, reference_number), projects(name)')
-       .order('created_at', { ascending: false })
-       .limit(100);
+     const inquiriesResult = this.canUseInquiryMessaging(user)
+       ? await supabase.from('property_inquiries')
+         .select('id, user_id, property_id, project_id, name, message, status, reply_body, replied_at, created_at, properties(title, reference_number), projects(name)')
+         .order('created_at', { ascending: false })
+         .limit(100)
+       : { data: [], error: null };
      const inquiries = inquiriesResult.data || [];
-     const inquiriesError = inquiriesResult.error;
-     const unansweredInquiryCount = inquiries.filter(inquiry => inquiry.user_id !== user.id && !inquiry.reply_body).length;
+     let inquiriesError = inquiriesResult.error;
+     let inquiryMessages = new Map();
+     if (!inquiriesError) {
+       try {
+         inquiryMessages = await this.loadInquiryMessages(inquiries);
+       } catch (error) {
+         inquiriesError = error;
+       }
+     }
 
     let myProperties = [];
     let myPropertiesError = null;
@@ -975,16 +1024,10 @@ class AlMahaApp {
       const isOutgoing = inquiry.user_id === user.id;
       const propertyName = inquiry.properties?.title || inquiry.projects?.name || 'Property enquiry';
       const reference = inquiry.properties?.reference_number;
-      const replyMarkup = inquiry.reply_body
-        ? `<div class="admin-contact-reply-history"><strong>Reply from the listing team</strong><p>${escapeHtml(inquiry.reply_body)}</p><small>${escapeHtml(new Date(inquiry.replied_at).toLocaleString())}</small></div>`
-        : isOutgoing
-          ? '<p class="profile-inquiry-waiting">Waiting for the listing team to reply.</p>'
-          : inquiry.user_id
-            ? `<form class="admin-contact-reply-form" data-inquiry-reply data-inquiry-id="${escapeHtml(inquiry.id)}"><label>Reply in the customer's website inbox<textarea name="replyBody" rows="4" maxlength="10000" required placeholder="Write your reply to ${escapeHtml(inquiry.name)}"></textarea></label><button class="btn-primary" type="submit">Send reply</button><p class="admin-contact-reply-status" role="status"></p></form>`
-            : `<div class="admin-review-actions"><a class="btn-outline" href="mailto:${encodeURIComponent(inquiry.email)}?subject=${encodeURIComponent(`Re: ${propertyName}`)}">Reply to guest by email</a></div>`;
+      const replyMarkup = this.renderInquiryConversation(inquiry, inquiryMessages.get(inquiry.id) || [], user);
       return `<article class="profile-inquiry-card">
-        <div class="profile-inquiry-heading"><div><span class="admin-record-type">${isOutgoing ? 'Your message' : 'Customer enquiry'} · ${escapeHtml(inquiry.status || 'new')}</span><h3>${escapeHtml(propertyName)}</h3>${reference ? `<p>Reference ${escapeHtml(reference)}</p>` : ''}</div><span class="admin-status">${escapeHtml(new Date(inquiry.created_at).toLocaleString())}</span></div>
-        ${!isOutgoing ? `<p class="profile-inquiry-contact">${escapeHtml(inquiry.name)} · ${escapeHtml(inquiry.email)}</p>` : ''}
+        <div class="profile-inquiry-heading"><div><span class="admin-record-type">${isOutgoing ? 'Your enquiry' : 'Customer enquiry'}</span><h3>${escapeHtml(propertyName)}</h3>${reference ? `<p>Reference ${escapeHtml(reference)}</p>` : ''}</div><span class="admin-status">${escapeHtml(new Date(inquiry.created_at).toLocaleString())}</span></div>
+        ${!isOutgoing ? `<p class="profile-inquiry-contact">${escapeHtml(inquiry.name)}</p>` : ''}
         <p class="admin-contact-message">${escapeHtml(inquiry.message || '')}</p>
         ${replyMarkup}
       </article>`;
@@ -1021,7 +1064,7 @@ class AlMahaApp {
               <article><span>Account type</span><strong>${user.role}</strong></article>
               <article><span>Verification</span><strong class="profile-status profile-status-${verificationStatus}">${statusLabel}</strong></article>
               <article><span>My properties</span><strong>${myProperties.length}</strong></article>
-              <article><span>New enquiries</span><strong>${unansweredInquiryCount}</strong></article>
+              <article><span>Conversations</span><strong>${inquiries.length}</strong></article>
             </div>
             <section class="profile-panel">
               <div class="profile-panel-header"><div><h2>Verification status</h2><p>Your identity and ownership documents are kept private and reviewed before a property is published.</p></div><strong class="status-badge ${verificationStatus === 'approved' ? 'approved' : 'pending'}">${statusLabel}</strong></div>
@@ -1044,8 +1087,10 @@ class AlMahaApp {
                 </div>`).join('')}</div>` : '<p>You have not submitted any properties yet.</p>'}
             </section>` : ''}
             <section class="profile-panel" id="profile-messages-panel">
-              <div class="profile-panel-header"><div><h2>Messages &amp; enquiries</h2><p>Replies to your signed-in enquiries appear here. Reply to customer enquiries from this inbox.</p></div></div>
-              ${inquiriesError
+              <div class="profile-panel-header"><div><h2>Messages &amp; enquiries</h2><p>Continue your property conversations here on the website.</p></div></div>
+              ${!this.canUseInquiryMessaging(user)
+                ? '<p>Confirm your email and obtain administrator approval to use website messaging.</p>'
+                : inquiriesError
                 ? `<p class="agents-status agents-status-error">Unable to load messages: ${escapeHtml(inquiriesError.message)}</p>`
                 : inquiryCards.length ? `<div class="profile-inquiry-list">${inquiryCards.join('')}</div>` : '<p>You do not have any messages or enquiries yet.</p>'}
             </section>
@@ -1096,7 +1141,7 @@ class AlMahaApp {
     document.querySelector('[data-profile-action="messages"]')?.addEventListener('click', () => {
       document.getElementById('profile-messages-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
-    this.bindPropertyInquiryReplyForms(mainContainer, user, () => this.renderUserProfilePage());
+    this.bindPropertyInquiryReplyForms(mainContainer, () => this.renderUserProfilePage());
     mainContainer.querySelectorAll('[data-edit-property]').forEach(button => {
       button.addEventListener('click', () => this.renderPropertyEditPage(button.dataset.editProperty));
     });
@@ -2022,20 +2067,47 @@ class AlMahaApp {
       const amenities = project.project_amenities || [];
       const units = project.project_unit_types || [];
       const payments = [...(project.project_payment_plan_stages || [])].sort((left, right) => left.sort_order - right.sort_order);
-      mainContainer.innerHTML = `<section class="offplan-detail-page"><button class="btn-outline" id="btn-offplan-back" type="button">Back to projects</button><div class="offplan-detail-hero"><img src="${project.hero_image || media.find(item => item.is_primary)?.storage_path || 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1600&q=80'}" alt="${project.name}"><div><span class="auth-eyebrow">${project.construction_status || 'OFF-PLAN'}</span><h1>${project.name}</h1><p>${project.location || project.city || ''}</p><strong>From ${this.formatPrice(Number(project.starting_price || 0), project.currency || 'AED')}</strong><button class="btn-primary" id="btn-project-interest" type="button">Register interest</button></div></div><div class="offplan-detail-grid"><section><h2>About the project</h2><p>${project.description || 'Project details will be available shortly.'}</p><h2>Unit types</h2><div class="offplan-unit-list">${units.map(unit => `<article><strong>${unit.name}</strong><span>${unit.bedrooms ?? '-'} bed · ${unit.bathrooms ?? '-'} bath · ${unit.min_area_sqft || '-'} sqft</span><b>From ${this.formatPrice(Number(unit.starting_price || 0), project.currency || 'AED')}</b></article>`).join('') || '<p>Unit types to be announced.</p>'}</div><h2>Payment plan</h2><div class="offplan-payment-list">${payments.map(payment => `<div><strong>${payment.percentage}%</strong><span>${payment.stage}</span><p>${payment.description || ''}</p></div>`).join('') || `<p>${project.payment_plan || 'Payment plan to be announced.'}</p>`}</div></section><aside><h2>Project details</h2><dl><div><dt>Developer</dt><dd>${project.developers?.name || 'N/A'}</dd></div><div><dt>Handover</dt><dd>${project.handover_date || 'TBA'}</dd></div><div><dt>Progress</dt><dd>${project.construction_progress || 0}%</dd></div></dl><h2>Amenities</h2><div class="offplan-amenities">${amenities.map(item => `<span>${item.amenity_name}</span>`).join('') || '<span>Details coming soon</span>'}</div><form class="offplan-interest-form" id="offplan-interest-form" hidden><h2>Register interest</h2><input name="name" placeholder="Full name" required><input name="email" type="email" placeholder="Email address" required><input name="phone" placeholder="Phone number" required><textarea name="message" placeholder="Tell us what you are looking for"></textarea><label><input name="consent" type="checkbox" required> I consent to be contacted about this project.</label><button class="btn-primary" type="submit">Send enquiry</button><p class="auth-status" id="offplan-interest-status"></p></form></aside></div></section>`;
+      mainContainer.innerHTML = `<section class="offplan-detail-page"><button class="btn-outline" id="btn-offplan-back" type="button">Back to projects</button><div class="offplan-detail-hero"><img src="${project.hero_image || media.find(item => item.is_primary)?.storage_path || 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1600&q=80'}" alt="${project.name}"><div><span class="auth-eyebrow">${project.construction_status || 'OFF-PLAN'}</span><h1>${project.name}</h1><p>${project.location || project.city || ''}</p><strong>From ${this.formatPrice(Number(project.starting_price || 0), project.currency || 'AED')}</strong><button class="btn-primary" id="btn-project-interest" type="button">Register interest</button></div></div><div class="offplan-detail-grid"><section><h2>About the project</h2><p>${project.description || 'Project details will be available shortly.'}</p><h2>Unit types</h2><div class="offplan-unit-list">${units.map(unit => `<article><strong>${unit.name}</strong><span>${unit.bedrooms ?? '-'} bed · ${unit.bathrooms ?? '-'} bath · ${unit.min_area_sqft || '-'} sqft</span><b>From ${this.formatPrice(Number(unit.starting_price || 0), project.currency || 'AED')}</b></article>`).join('') || '<p>Unit types to be announced.</p>'}</div><h2>Payment plan</h2><div class="offplan-payment-list">${payments.map(payment => `<div><strong>${payment.percentage}%</strong><span>${payment.stage}</span><p>${payment.description || ''}</p></div>`).join('') || `<p>${project.payment_plan || 'Payment plan to be announced.'}</p>`}</div></section><aside><h2>Project details</h2><dl><div><dt>Developer</dt><dd>${project.developers?.name || 'N/A'}</dd></div><div><dt>Handover</dt><dd>${project.handover_date || 'TBA'}</dd></div><div><dt>Progress</dt><dd>${project.construction_progress || 0}%</dd></div></dl><h2>Amenities</h2><div class="offplan-amenities">${amenities.map(item => `<span>${item.amenity_name}</span>`).join('') || '<span>Details coming soon</span>'}</div><form class="offplan-interest-form" id="offplan-interest-form" hidden><h2>Register interest</h2><textarea name="message" maxlength="3000" placeholder="Tell us what you are looking for" required></textarea><label><input name="consent" type="checkbox" required> I consent to be contacted through the website about this project.</label><button class="btn-primary" type="submit">Send enquiry</button><p class="auth-status" id="offplan-interest-status" role="status"></p></form></aside></div></section>`;
       document.getElementById('btn-offplan-back').addEventListener('click', () => this.renderOffPlanPage());
-      document.getElementById('btn-project-interest').addEventListener('click', () => document.getElementById('offplan-interest-form').hidden = false);
+      const interestForm = document.getElementById('offplan-interest-form');
+      document.getElementById('btn-project-interest').addEventListener('click', () => {
+        interestForm.hidden = false;
+        if (!this.canUseInquiryMessaging(store.getState().user)) {
+          document.getElementById('offplan-interest-status').textContent = 'Sign in with an email-confirmed, administrator-approved account to send an enquiry.';
+        }
+      });
       document.getElementById('offplan-interest-form').addEventListener('submit', async (event) => {
         event.preventDefault();
-        const form = new FormData(event.currentTarget);
+        const formElement = event.currentTarget;
+        const form = new FormData(formElement);
         const status = document.getElementById('offplan-interest-status');
         const inquiryUser = store.getState().user;
-        const { error } = await supabase.from('property_inquiries').insert({ project_id: project.id, ...(inquiryUser?.id ? { user_id: inquiryUser.id } : {}), name: form.get('name'), email: form.get('email'), phone: form.get('phone'), message: form.get('message') || null, consent: true });
-        status.textContent = error
-          ? error.message
-          : inquiryUser?.id
-            ? "Thank you. The project team's reply will appear in Messages in your profile."
-            : 'Thank you. Our project team will contact you shortly.';
+        if (!this.canUseInquiryMessaging(inquiryUser)) {
+          status.textContent = 'Sign in with an email-confirmed, administrator-approved account to send an enquiry.';
+          return;
+        }
+        const message = form.get('message').trim();
+        if (!message) {
+          status.textContent = 'Write a message before sending.';
+          return;
+        }
+        const submitButton = formElement.querySelector('button[type="submit"]');
+        submitButton.disabled = true;
+        try {
+          const { error } = await supabase.from('property_inquiries').insert({
+            project_id: project.id, user_id: inquiryUser.id,
+            name: [inquiryUser.firstName, inquiryUser.lastName].filter(Boolean).join(' ') || 'User',
+            email: inquiryUser.email, phone: inquiryUser.phone || '',
+            message, consent: true
+          });
+          if (error) throw error;
+          status.textContent = 'Enquiry sent. Continue the conversation in Messages in your profile.';
+          formElement.reset();
+        } catch (error) {
+          status.textContent = error.message || 'Unable to send the enquiry.';
+        } finally {
+          submitButton.disabled = false;
+        }
       });
     } catch (error) {
       mainContainer.innerHTML = `<section class="property-search-page"><div class="property-search-heading"><h1>Project unavailable</h1><p>${error.message}</p></div></section>`;
@@ -4281,18 +4353,20 @@ class AlMahaApp {
         return;
       }
 
+      if (!this.canUseInquiryMessaging(user)) {
+        requestPanel.innerHTML = '<p class="property-gallery-request-status" role="status">Sign in with an email-confirmed, administrator-approved account to send an enquiry through the website.</p><button class="btn-outline" type="button" data-request-back>Back to photos</button>';
+        requestPanel.querySelector('[data-request-back]').addEventListener('click', () => { mode = 'gallery'; renderRequestPanel(); });
+        return;
+      }
+
       const actionLabel = mode === 'viewing' ? 'Book a viewing' : 'Contact dealer';
       const defaultMessage = mode === 'viewing' ? 'I would like to arrange a viewing for this property.' : 'Please contact me about this property.';
-      const signedInName = [user?.firstName, user?.lastName].filter(Boolean).join(' ');
       requestPanel.innerHTML = `
         <h3>${actionLabel}</h3>
         <form class="property-inquiry-form">
-          <label>Your name<input name="name" maxlength="120" autocomplete="name" value="${escapeHtml(signedInName)}" required></label>
-          <label>Email<input name="email" type="email" maxlength="254" autocomplete="email" value="${escapeHtml(user?.email || '')}" required></label>
-          <label>Phone<input name="phone" type="tel" maxlength="50" autocomplete="tel" value="${escapeHtml(user?.phone || '')}" required></label>
           <label>Message<textarea name="message" maxlength="3000" required>${defaultMessage}</textarea></label>
-          <label class="property-inquiry-consent"><input name="consent" type="checkbox" required><span>I consent to be contacted about this property.</span></label>
-          ${user?.id ? "<p>The dealer's reply will appear in Messages in your profile.</p>" : ''}
+          <label class="property-inquiry-consent"><input name="consent" type="checkbox" required><span>I consent to be contacted through the website about this property.</span></label>
+          <p>Continue the conversation in Messages in your profile.</p>
           <button class="btn-primary" type="submit">Send request</button>
           <button class="btn-outline" type="button" data-request-back>Back to photos</button>
           <p class="property-gallery-request-status" role="status"></p>
@@ -4304,23 +4378,26 @@ class AlMahaApp {
         const form = event.currentTarget;
         const submitButton = form.querySelector('button[type="submit"]');
         const status = form.querySelector('.property-gallery-request-status');
+        const message = form.elements.message.value.trim();
+        if (!message) {
+          status.textContent = 'Write a message before sending.';
+          return;
+        }
         submitButton.disabled = true;
         status.textContent = 'Sending your request...';
         try {
           const { error } = await supabase.from('property_inquiries').insert({
             property_id: property.id,
             agent_id: property.agentId || null,
-            ...(user?.id ? { user_id: user.id } : {}),
-            name: form.elements.name.value.trim(),
-            phone: form.elements.phone.value.trim(),
-            email: form.elements.email.value.trim(),
-            message: `${mode === 'viewing' ? 'Viewing request' : 'Contact request'}\n\n${form.elements.message.value.trim()}`,
+            user_id: user.id,
+            name: [user.firstName, user.lastName].filter(Boolean).join(' ') || 'User',
+            phone: user.phone || '',
+            email: user.email,
+            message: `${mode === 'viewing' ? 'Viewing request' : 'Contact request'}\n\n${message}`,
             consent: form.elements.consent.checked
           });
           if (error) throw error;
-          status.textContent = user?.id
-            ? "Request sent. The dealer's reply will appear in Messages in your profile."
-            : 'Request sent. The dealer will contact you soon.';
+          status.textContent = 'Request sent. Continue the conversation in Messages in your profile.';
           form.reset();
         } catch (error) {
           status.textContent = error.message || 'Unable to send your request. Please try again.';
