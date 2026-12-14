@@ -3,7 +3,7 @@ import { supabase } from './supabase.js';
 const API_BASE_URL = '/api';
 const PROPERTY_COUNTRY_NAMES = {
   AE: 'United Arab Emirates', SA: 'Saudi Arabia', QA: 'Qatar', KW: 'Kuwait', BH: 'Bahrain', OM: 'Oman',
-  JO: 'Jordan', EG: 'Egypt', LB: 'Lebanon', MA: 'Morocco', TN: 'Tunisia', GB: 'United Kingdom',
+  IQ: 'Iraq', JO: 'Jordan', EG: 'Egypt', LB: 'Lebanon', MA: 'Morocco', TN: 'Tunisia', GB: 'United Kingdom',
   FR: 'France', ES: 'Spain', DE: 'Germany', CN: 'China', RU: 'Russia', US: 'United States'
 };
 

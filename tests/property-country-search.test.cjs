@@ -61,8 +61,25 @@ function createSearchApp(getProperties) {
   let search;
   app.setupSearchControls = callback => { search = callback; };
   app.bindPropertyActions = () => {};
-  return { app, grid, status, search: (...args) => search(...args) };
+  return { app, main, grid, status, search: (...args) => search(...args) };
 }
+
+test('Iraq is searchable and its listing prices retain the Iraqi dinar', async () => {
+  const property = { id: 'one', title: 'Home', price: 1000000, currency: 'IQD', image: '', location: 'Baghdad, Iraq' };
+  const screen = createSearchApp(async () => [property]);
+  await screen.app.renderPropertySearchPage();
+  assert.match(screen.main.innerHTML, /<option value="IQ">Iraq<\/option>/);
+  assert.ok(screen.app.getCities('IQ').includes('Baghdad'));
+  assert.equal(screen.app.getCountryCurrency('IQ'), 'IQD');
+  assert.match(screen.grid.innerHTML, /IQD/);
+  assert.match(screen.grid.innerHTML, /1,000,000/);
+  assert.doesNotMatch(screen.grid.innerHTML, /AED/);
+
+  const api = loadApi({ data: [{ id: 'one', city: 'Baghdad', country_code: 'IQ', currency: 'IQD' }], error: null }, []);
+  const results = await api.getProperties({ purpose: 'sale', country: 'IQ', liveOnly: true });
+  assert.equal(results[0].location, 'Baghdad, Iraq');
+  assert.equal(results[0].currency, 'IQD');
+});
 
 test('search displays a country apology only for an empty successful result', async () => {
   const property = { id: 'one', title: 'Home', price: 1, image: '', location: 'Dubai' };

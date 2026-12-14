@@ -1,5 +1,5 @@
 import { store } from './store.js';
-import { ApiService } from './api.js?v=20261214-country-search';
+import { ApiService } from './api.js?v=20261215-iraq';
 import { supabase } from './supabase.js';
 
 const KYC_QUEUE_DB = 'al-maha-kyc-queue';
@@ -1690,6 +1690,9 @@ class AlMahaApp {
   }
 
   formatPrice(value, currency = store.getState().currency || 'AED') {
+    if (currency === 'IQD') {
+      return new Intl.NumberFormat('en-IQ', { style: 'currency', currency: 'IQD', maximumFractionDigits: 0 }).format(value);
+    }
     const exchangeRates = store.getState().exchangeRates || { AED: 1.0, USD: 0.27, EUR: 0.25, GBP: 0.21, CNY: 1.96, RUB: 9.3 };
     const rate = exchangeRates[currency] || 1;
     const baseRate = exchangeRates.AED || 1;
@@ -1714,6 +1717,7 @@ class AlMahaApp {
       KW: ['Kuwait City', 'Hawally', 'Salmiya', 'Farwaniya'],
       BH: ['Manama', 'Riffa', 'Muharraq', 'Hamad Town'],
       OM: ['Muscat', 'Salalah', 'Sohar', 'Nizwa'],
+      IQ: ['Baghdad', 'Basra', 'Erbil', 'Sulaymaniyah', 'Mosul', 'Najaf', 'Karbala', 'Duhok', 'Kirkuk'],
       JO: ['Amman', 'Aqaba', 'Irbid', 'Zarqa'],
       EG: ['Cairo', 'Giza', 'Alexandria', 'New Cairo'],
       LB: ['Beirut', 'Jounieh', 'Tripoli', 'Byblos'],
@@ -1745,6 +1749,7 @@ class AlMahaApp {
       KW: 'KWD',
       BH: 'BHD',
       OM: 'OMR',
+      IQ: 'IQD',
       JO: 'JOD',
       EG: 'EGP',
       LB: 'LBP',
@@ -1901,7 +1906,7 @@ class AlMahaApp {
 
     const offPlanCountries = [
       ['AE', 'United Arab Emirates'], ['SA', 'Saudi Arabia'], ['QA', 'Qatar'], ['KW', 'Kuwait'], ['BH', 'Bahrain'], ['OM', 'Oman'],
-      ['JO', 'Jordan'], ['EG', 'Egypt'], ['LB', 'Lebanon'], ['MA', 'Morocco'], ['TN', 'Tunisia'],
+      ['IQ', 'Iraq'], ['JO', 'Jordan'], ['EG', 'Egypt'], ['LB', 'Lebanon'], ['MA', 'Morocco'], ['TN', 'Tunisia'],
       ['GB', 'United Kingdom'], ['FR', 'France'], ['ES', 'Spain'],
       ['DE', 'Germany'], ['CN', 'China'], ['RU', 'Russia'], ['US', 'United States']
     ];
@@ -3537,7 +3542,7 @@ class AlMahaApp {
     const t = this.getTranslations(store.getState().language || 'en');
     const sellCountries = [
       ['AE', 'United Arab Emirates'], ['SA', 'Saudi Arabia'], ['QA', 'Qatar'], ['KW', 'Kuwait'], ['BH', 'Bahrain'], ['OM', 'Oman'],
-      ['JO', 'Jordan'], ['EG', 'Egypt'], ['LB', 'Lebanon'], ['MA', 'Morocco'], ['TN', 'Tunisia'],
+      ['IQ', 'Iraq'], ['JO', 'Jordan'], ['EG', 'Egypt'], ['LB', 'Lebanon'], ['MA', 'Morocco'], ['TN', 'Tunisia'],
       ['GB', 'United Kingdom'], ['FR', 'France'], ['ES', 'Spain'],
       ['DE', 'Germany'], ['CN', 'China'], ['RU', 'Russia'], ['US', 'United States']
     ];
@@ -3916,7 +3921,7 @@ class AlMahaApp {
 
     const countryNames = {
       AE: 'United Arab Emirates', SA: 'Saudi Arabia', QA: 'Qatar', KW: 'Kuwait', BH: 'Bahrain', OM: 'Oman',
-      JO: 'Jordan', EG: 'Egypt', LB: 'Lebanon', MA: 'Morocco', TN: 'Tunisia',
+      IQ: 'Iraq', JO: 'Jordan', EG: 'Egypt', LB: 'Lebanon', MA: 'Morocco', TN: 'Tunisia',
       GB: 'United Kingdom', FR: 'France', ES: 'Spain',
       DE: 'Germany', CN: 'China', RU: 'Russia', US: 'United States'
     };
@@ -4469,7 +4474,7 @@ class AlMahaApp {
     const state = store.getState();
     const t = this.getTranslations(state.language || 'en');
     const countryOptions = [
-      ['AE', 'United Arab Emirates'], ['GB', 'United Kingdom'], ['FR', 'France'], ['ES', 'Spain'],
+      ['AE', 'United Arab Emirates'], ['IQ', 'Iraq'], ['GB', 'United Kingdom'], ['FR', 'France'], ['ES', 'Spain'],
       ['DE', 'Germany'], ['CN', 'China'], ['RU', 'Russia'], ['US', 'United States']
     ].map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
 
@@ -4568,7 +4573,7 @@ class AlMahaApp {
           <div class="listing-card">
             <div class="listing-image-container"><button class="listing-gallery-trigger" type="button" data-property-action="gallery" data-property-id="${escapeHtml(p.id)}" aria-label="View photos for ${escapeHtml(p.title)}"><img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}"></button>${p.verified ? `<span class="badge-verified">✓ ${t.verified}</span>` : ''}</div>
             <div class="listing-content">
-              <div class="listing-price">${this.formatPrice(p.price, state.currency)}</div>
+              <div class="listing-price">${this.formatPrice(p.price, p.currency === 'IQD' ? p.currency : state.currency)}</div>
               <div class="listing-features"><span>${p.bedrooms} ${t.beds}</span><span>${p.bathrooms} ${t.baths}</span><span>${p.areaSqft} ${t.sqft}</span></div>
               <h3 class="listing-title">${p.title}</h3>
               <div class="listing-location">${escapeHtml(p.location)}</div>
@@ -4792,7 +4797,7 @@ class AlMahaApp {
                 ${p.verified ? `<span class="badge-verified">✓ ${t.verified}</span>` : ''}
               </div>
               <div class="listing-content">
-                <div class="listing-price">${this.formatPrice(p.price, state.currency)}</div>
+                <div class="listing-price">${this.formatPrice(p.price, p.currency === 'IQD' ? p.currency : state.currency)}</div>
                 <div class="listing-features">
                   <span>${p.bedrooms} ${t.beds}</span>
                   <span>${p.bathrooms} ${t.baths}</span>
