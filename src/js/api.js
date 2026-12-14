@@ -104,9 +104,11 @@ export const ApiService = {
       if (filters.purpose) {
         query = query.eq('purpose', filters.purpose === 'rent' ? 'rent' : 'sale');
       }
+      if (filters.country) query = query.eq('country_code', filters.country);
 
       const { data, error } = await query;
       if (error) throw error;
+      if (filters.liveOnly && !Array.isArray(data)) throw new Error('Invalid property search response.');
 
       if (Array.isArray(data) && data.length > 0) {
         return await Promise.all(data.map(async property => {
@@ -145,7 +147,9 @@ export const ApiService = {
           });
         }));
       }
+      if (filters.liveOnly) return [];
     } catch (error) {
+      if (filters.liveOnly) throw error;
       console.warn('Supabase properties fetch failed, falling back to demo data:', error.message);
     }
 

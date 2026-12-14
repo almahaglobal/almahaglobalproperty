@@ -1,5 +1,5 @@
 import { store } from './store.js';
-import { ApiService } from './api.js?v=20261016';
+import { ApiService } from './api.js?v=20261214-country-search';
 import { supabase } from './supabase.js';
 
 const KYC_QUEUE_DB = 'al-maha-kyc-queue';
@@ -1372,6 +1372,9 @@ class AlMahaApp {
         currency: 'Currency',
         search: 'Search',
         featuredProperties: 'Featured Properties',
+        noPropertiesInCountry: 'Sorry, no properties for this search were found in {country}.',
+        noPropertiesFound: 'Sorry, no properties for this search were found.',
+        propertySearchError: 'Unable to load properties. Please try again.',
         allResidential: 'All Residential',
         apartment: 'Apartment',
         villa: 'Villa',
@@ -1431,6 +1434,9 @@ class AlMahaApp {
         currency: 'العملة',
         search: 'بحث',
         featuredProperties: 'العقارات المميزة',
+        noPropertiesInCountry: 'عذراً، لم نجد عقارات لهذا البحث في {country}.',
+        noPropertiesFound: 'عذراً، لم نجد عقارات لهذا البحث.',
+        propertySearchError: 'تعذر تحميل العقارات. يرجى المحاولة مرة أخرى.',
         allResidential: 'جميع العقارات السكنية',
         apartment: 'شقة',
         villa: 'فيلا',
@@ -1474,6 +1480,9 @@ class AlMahaApp {
         currency: 'Devise',
         search: 'Rechercher',
         featuredProperties: 'Propriétés en vedette',
+        noPropertiesInCountry: 'Désolé, aucun bien ne correspond à cette recherche en {country}.',
+        noPropertiesFound: 'Désolé, aucun bien ne correspond à cette recherche.',
+        propertySearchError: 'Impossible de charger les biens. Veuillez réessayer.',
         allResidential: 'Tous les biens résidentiels',
         apartment: 'Appartement',
         villa: 'Villa',
@@ -1517,6 +1526,9 @@ class AlMahaApp {
         currency: 'Moneda',
         search: 'Buscar',
         featuredProperties: 'Propiedades destacadas',
+        noPropertiesInCountry: 'Lo sentimos, no se encontraron propiedades para esta búsqueda en {country}.',
+        noPropertiesFound: 'Lo sentimos, no se encontraron propiedades para esta búsqueda.',
+        propertySearchError: 'No se pudieron cargar las propiedades. Inténtelo de nuevo.',
         allResidential: 'Todo residencial',
         apartment: 'Apartamento',
         villa: 'Villa',
@@ -1560,6 +1572,9 @@ class AlMahaApp {
         currency: 'Währung',
         search: 'Suchen',
         featuredProperties: 'Empfohlene Immobilien',
+        noPropertiesInCountry: 'Leider wurden für diese Suche keine Immobilien in {country} gefunden.',
+        noPropertiesFound: 'Leider wurden für diese Suche keine Immobilien gefunden.',
+        propertySearchError: 'Immobilien konnten nicht geladen werden. Bitte versuchen Sie es erneut.',
         allResidential: 'Alle Wohnimmobilien',
         apartment: 'Wohnung',
         villa: 'Villa',
@@ -1603,6 +1618,9 @@ class AlMahaApp {
         currency: '货币',
         search: '搜索',
         featuredProperties: '精选房产',
+        noPropertiesInCountry: '抱歉，在{country}没有找到符合此搜索的房产。',
+        noPropertiesFound: '抱歉，没有找到符合此搜索的房产。',
+        propertySearchError: '无法加载房产，请重试。',
         allResidential: '所有住宅',
         apartment: '公寓',
         villa: '别墅',
@@ -1646,6 +1664,9 @@ class AlMahaApp {
         currency: 'Валюта',
         search: 'Поиск',
         featuredProperties: 'Рекомендуемые объекты',
+        noPropertiesInCountry: 'Извините, по этому запросу в {country} объекты не найдены.',
+        noPropertiesFound: 'Извините, по этому запросу объекты не найдены.',
+        propertySearchError: 'Не удалось загрузить объекты. Попробуйте ещё раз.',
         allResidential: 'Все жилые',
         apartment: 'Квартира',
         villa: 'Вилла',
@@ -2240,7 +2261,7 @@ class AlMahaApp {
     }
   }
 
-  setupSearchControls() {
+  setupSearchControls(onSearch) {
     const countrySelect = document.getElementById('search-country');
     const citySelect = document.getElementById('search-city');
     const currency = store.getState().currency || 'AED';
@@ -2277,6 +2298,7 @@ class AlMahaApp {
           amenities: document.getElementById('search-amenities')?.value.trim() || ''
         }
       });
+      onSearch(countrySelect.value, countrySelect.selectedOptions[0]?.textContent || '');
     });
   }
 
@@ -4446,7 +4468,6 @@ class AlMahaApp {
 
     const state = store.getState();
     const t = this.getTranslations(state.language || 'en');
-    const properties = await ApiService.getProperties({ purpose });
     const countryOptions = [
       ['AE', 'United Arab Emirates'], ['GB', 'United Kingdom'], ['FR', 'France'], ['ES', 'Spain'],
       ['DE', 'Germany'], ['CN', 'China'], ['RU', 'Russia'], ['US', 'United States']
@@ -4518,20 +4539,8 @@ class AlMahaApp {
         </div>
         <section class="property-search-results">
           <h2>${purpose === 'rent' ? t.rent : t.buy} ${t.featuredProperties}</h2>
-          <div class="property-results-grid">
-            ${properties.map(p => `
-              <div class="listing-card">
-                <div class="listing-image-container"><button class="listing-gallery-trigger" type="button" data-property-action="gallery" data-property-id="${escapeHtml(p.id)}" aria-label="View photos for ${escapeHtml(p.title)}"><img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}"></button>${p.verified ? `<span class="badge-verified">✓ ${t.verified}</span>` : ''}</div>
-                <div class="listing-content">
-                  <div class="listing-price">${this.formatPrice(p.price, state.currency)}</div>
-                  <div class="listing-features"><span>${p.bedrooms} ${t.beds}</span><span>${p.bathrooms} ${t.baths}</span><span>${p.areaSqft} ${t.sqft}</span></div>
-                  <h3 class="listing-title">${p.title}</h3>
-                  <div class="listing-location">${escapeHtml(p.location)}</div>
-                  <div class="listing-actions-footer">${this.getPropertyCoordinates(p) ? `<button class="btn-outline" type="button" data-property-map data-property-id="${escapeHtml(p.id)}">View map</button>` : ''}<button class="btn-outline" type="button" data-property-action="contact" data-property-id="${escapeHtml(p.id)}">Contact dealer</button><button class="btn-primary" type="button" data-property-action="viewing" data-property-id="${escapeHtml(p.id)}">Book a viewing</button></div>
-                </div>
-              </div>
-            `).join('')}
-          </div>
+          <p id="property-search-status" role="status" aria-live="polite"></p>
+          <div class="property-results-grid"></div>
         </section>
       </section>
     `;
@@ -4539,8 +4548,43 @@ class AlMahaApp {
     document.querySelectorAll('[data-search-purpose]').forEach(button => {
       button.addEventListener('click', () => this.renderPropertySearchPage(button.dataset.searchPurpose));
     });
-    this.setupSearchControls();
-    this.bindPropertyActions(mainContainer, properties);
+    const resultsGrid = mainContainer.querySelector('.property-results-grid');
+    const status = mainContainer.querySelector('#property-search-status');
+    let searchVersion = 0;
+    const loadResults = async (country = '', countryLabel = '') => {
+      const currentVersion = ++searchVersion;
+      resultsGrid.innerHTML = '';
+      status.textContent = '';
+      try {
+        const properties = await ApiService.getProperties({ purpose, country, liveOnly: true });
+        if (currentVersion !== searchVersion || !resultsGrid.isConnected) return;
+        if (!properties.length) {
+          status.textContent = country
+            ? t.noPropertiesInCountry.replace('{country}', countryLabel)
+            : t.noPropertiesFound;
+          return;
+        }
+        resultsGrid.innerHTML = properties.map(p => `
+          <div class="listing-card">
+            <div class="listing-image-container"><button class="listing-gallery-trigger" type="button" data-property-action="gallery" data-property-id="${escapeHtml(p.id)}" aria-label="View photos for ${escapeHtml(p.title)}"><img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}"></button>${p.verified ? `<span class="badge-verified">✓ ${t.verified}</span>` : ''}</div>
+            <div class="listing-content">
+              <div class="listing-price">${this.formatPrice(p.price, state.currency)}</div>
+              <div class="listing-features"><span>${p.bedrooms} ${t.beds}</span><span>${p.bathrooms} ${t.baths}</span><span>${p.areaSqft} ${t.sqft}</span></div>
+              <h3 class="listing-title">${p.title}</h3>
+              <div class="listing-location">${escapeHtml(p.location)}</div>
+              <div class="listing-actions-footer">${this.getPropertyCoordinates(p) ? `<button class="btn-outline" type="button" data-property-map data-property-id="${escapeHtml(p.id)}">View map</button>` : ''}<button class="btn-outline" type="button" data-property-action="contact" data-property-id="${escapeHtml(p.id)}">Contact dealer</button><button class="btn-primary" type="button" data-property-action="viewing" data-property-id="${escapeHtml(p.id)}">Book a viewing</button></div>
+            </div>
+          </div>
+        `).join('');
+        this.bindPropertyActions(resultsGrid, properties);
+      } catch (error) {
+        if (currentVersion !== searchVersion || !resultsGrid.isConnected) return;
+        console.error('Unable to search properties:', error);
+        status.textContent = t.propertySearchError;
+      }
+    };
+    this.setupSearchControls(loadResults);
+    await loadResults();
   }
 
   initHeader() {
