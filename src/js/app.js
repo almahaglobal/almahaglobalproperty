@@ -9,6 +9,16 @@ const PROPERTY_COUNTRIES = [
   ['IQ', 'Iraq'], ['JO', 'Jordan'], ['EG', 'Egypt'], ['LB', 'Lebanon'], ['MA', 'Morocco'], ['TN', 'Tunisia'], ['TR', 'Turkey'],
   ['GB', 'United Kingdom'], ['FR', 'France'], ['ES', 'Spain'], ['DE', 'Germany'], ['CN', 'China'], ['RU', 'Russia'], ['US', 'United States']
 ];
+const PHONE_COUNTRY_CODES = [
+  ['+971', 'United Arab Emirates'], ['+966', 'Saudi Arabia'], ['+974', 'Qatar'], ['+965', 'Kuwait'], ['+973', 'Bahrain'],
+  ['+968', 'Oman'], ['+964', 'Iraq'], ['+962', 'Jordan'], ['+20', 'Egypt'], ['+961', 'Lebanon'], ['+212', 'Morocco'],
+  ['+216', 'Tunisia'], ['+90', 'Turkey'], ['+44', 'United Kingdom'], ['+33', 'France'], ['+34', 'Spain'], ['+49', 'Germany'],
+  ['+86', 'China'], ['+7', 'Russia'], ['+1', 'United States / Canada'], ['+91', 'India'], ['+92', 'Pakistan'],
+  ['+63', 'Philippines'], ['+61', 'Australia'], ['+39', 'Italy'], ['+31', 'Netherlands'], ['+41', 'Switzerland'],
+  ['+32', 'Belgium'], ['+43', 'Austria'], ['+46', 'Sweden'], ['+47', 'Norway'], ['+45', 'Denmark'], ['+81', 'Japan'],
+  ['+82', 'South Korea'], ['+65', 'Singapore'], ['+852', 'Hong Kong'], ['+62', 'Indonesia'], ['+60', 'Malaysia'],
+  ['+27', 'South Africa'], ['+234', 'Nigeria'], ['+254', 'Kenya'], ['+64', 'New Zealand']
+];
 const LOCAL_PROPERTY_CURRENCIES = ['SAR', 'QAR', 'KWD', 'BHD', 'OMR', 'IQD', 'JOD', 'EGP', 'LBP', 'MAD', 'TND', 'TRY'];
 
 function escapeHtml(value) {
@@ -19,6 +29,31 @@ function escapeHtml(value) {
     '"': '&quot;',
     "'": '&#39;'
   })[character]);
+}
+
+function renderGuestContactFields() {
+  const countryOptions = PHONE_COUNTRY_CODES.map(([code, country]) =>
+    `<option value="${code}" ${code === '+971' ? 'selected' : ''}>${country} (${code})</option>`
+  ).join('');
+  return `<div class="guest-contact-fields">
+    <label>First name<input name="firstName" maxlength="59" autocomplete="given-name" required></label>
+    <label>Last name<input name="lastName" maxlength="59" autocomplete="family-name" required></label>
+    <label>Contact number<span class="phone-country-input"><select name="countryCode" aria-label="Country code" autocomplete="tel-country-code" required>${countryOptions}</select><input name="phoneNumber" type="tel" inputmode="tel" maxlength="20" autocomplete="tel-national" placeholder="Number without country code" required></span></label>
+    <p class="guest-contact-note">No account or registration needed.</p>
+  </div>`;
+}
+
+function getGuestContact(form) {
+  const firstName = form.elements.firstName.value.trim();
+  const lastName = form.elements.lastName.value.trim();
+  const countryCode = String(form.elements.countryCode.value || '').replace(/\D/g, '');
+  const localNumber = String(form.elements.phoneNumber.value || '').replace(/\D/g, '').replace(/^0+/, '');
+  const phone = /^[1-9]\d{0,3}$/.test(countryCode)
+    && localNumber.length >= 5
+    && countryCode.length + localNumber.length <= 15
+    ? `+${countryCode}${localNumber}`
+    : '';
+  return { name: [firstName, lastName].filter(Boolean).join(' '), phone };
 }
 
 function normalizeWhatsAppNumber(value) {
@@ -291,9 +326,8 @@ class AlMahaApp {
           </div>
           <form class="auth-form" id="contact-form">
             <div class="login-fields">
-              <label>Your name<input name="name" maxlength="120" autocomplete="name" required></label>
+              ${renderGuestContactFields()}
               <label>Email address<input name="email" type="email" maxlength="254" autocomplete="email" required></label>
-              <label>Phone number<input name="phone" type="tel" maxlength="50" autocomplete="tel"></label>
               <label>Subject<input name="subject" maxlength="180" required></label>
               <label>Message<textarea name="message" rows="6" minlength="10" maxlength="5000" required></textarea></label>
             </div>
@@ -312,10 +346,16 @@ class AlMahaApp {
       submitButton.disabled = true;
       status.textContent = 'Sending your message...';
       try {
+        const sender = getGuestContact(form);
+        if (!sender.name || !sender.phone) {
+          status.textContent = 'Enter your first name, last name, and a valid phone number.';
+          submitButton.disabled = false;
+          return;
+        }
         const { error } = await supabase.from('contact_messages').insert({
-          name: form.elements.name.value.trim(),
+          name: sender.name,
           email: form.elements.email.value.trim(),
-          phone: form.elements.phone.value.trim() || null,
+          phone: sender.phone,
           subject: form.elements.subject.value.trim(),
           message: form.elements.message.value.trim()
         });
@@ -372,7 +412,7 @@ class AlMahaApp {
         .limit(100),
       supabase
         .from('property_inquiries')
-        .select('id, property_id, project_id, user_id, name, message, status, reply_body, replied_at, created_at, projects(name)')
+        .select('id, property_id, project_id, user_id, name, phone, email, message, status, reply_body, replied_at, created_at, projects(name)')
         .order('created_at', { ascending: false })
         .limit(100)
     ]);
@@ -579,7 +619,7 @@ class AlMahaApp {
         ? `<p class="admin-query-error" role="alert">Unable to load conversation: ${escapeHtml(inquiryMessagesError.message)}</p>`
         : this.renderInquiryConversation(inquiry, inquiryMessages.get(inquiry.id) || [], adminUser);
       return `<article class="admin-review-card">
-        <div class="admin-review-card-heading"><div><span class="admin-record-type">Property inquiry</span><h2>${escapeHtml(inquiryTitle)}</h2><p>${property ? `Reference ${escapeHtml(property.reference_number)} · ` : ''}${escapeHtml(inquiry.name)}</p></div><span class="admin-status">${escapeHtml(new Date(inquiry.created_at).toLocaleString())}</span></div>
+        <div class="admin-review-card-heading"><div><span class="admin-record-type">Property inquiry</span><h2>${escapeHtml(inquiryTitle)}</h2><p>${property ? `Reference ${escapeHtml(property.reference_number)} · ` : ''}${escapeHtml(inquiry.name)}${inquiry.phone ? ` · ${escapeHtml(inquiry.phone)}` : ''}${inquiry.email ? ` · ${escapeHtml(inquiry.email)}` : ''}</p></div><span class="admin-status">${escapeHtml(new Date(inquiry.created_at).toLocaleString())}</span></div>
         <p class="admin-contact-message">${escapeHtml(inquiry.message || 'The customer requested property information.')}</p>
         ${replyMarkup}
       </article>`;
@@ -936,17 +976,22 @@ class AlMahaApp {
     const earlierReply = inquiry.reply_body
       ? `<div class="admin-contact-reply-history"><strong>Earlier reply from the listing team</strong><p>${escapeHtml(inquiry.reply_body)}</p><small>${escapeHtml(new Date(inquiry.replied_at).toLocaleString())}</small></div>`
       : '';
+    const senderDetails = [inquiry.name, inquiry.phone, inquiry.email]
+      .filter(value => typeof value === 'string' && value.trim())
+      .map(escapeHtml)
+      .join(' · ');
+    const senderContact = senderDetails ? `<p class="profile-inquiry-contact">${senderDetails}</p>` : '';
     const thread = messages.map(message => {
       const sender = message.sender_id === user.id ? 'You' : message.sender_id === inquiry.user_id ? 'Customer' : 'Listing team';
       return `<div class="admin-contact-reply-history"><strong>${sender}</strong><p>${escapeHtml(message.body)}</p><small>${escapeHtml(new Date(message.created_at).toLocaleString())}</small></div>`;
     }).join('');
     if (!inquiry.user_id) {
-      return `${earlierReply}${thread}<p class="profile-inquiry-waiting">This older enquiry is not linked to an account and cannot use website messaging.</p>`;
+      return `${senderContact}${earlierReply}${thread}<p class="profile-inquiry-waiting">This enquiry was sent without an account. The listing team will follow up using the contact details provided.</p>`;
     }
     if (!this.canUseInquiryMessaging(user)) {
-      return `${earlierReply}${thread}<p class="profile-inquiry-waiting">Confirm your email and obtain account approval to send messages.</p>`;
+      return `${senderContact}${earlierReply}${thread}<p class="profile-inquiry-waiting">Confirm your email and obtain account approval to send messages.</p>`;
     }
-    return `${earlierReply}${thread}<form class="admin-contact-reply-form" data-inquiry-reply data-inquiry-id="${escapeHtml(inquiry.id)}"><label>Message<textarea name="replyBody" rows="4" maxlength="10000" required placeholder="Write a message"></textarea></label><button class="btn-primary" type="submit">Send message</button><p class="admin-contact-reply-status" role="status"></p></form>`;
+    return `${senderContact}${earlierReply}${thread}<form class="admin-contact-reply-form" data-inquiry-reply data-inquiry-id="${escapeHtml(inquiry.id)}"><label>Message<textarea name="replyBody" rows="4" maxlength="10000" required placeholder="Write a message"></textarea></label><button class="btn-primary" type="submit">Send message</button><p class="admin-contact-reply-status" role="status"></p></form>`;
   }
 
   showMessageConfirmation(status, message, overlay = null) {
@@ -1013,7 +1058,7 @@ class AlMahaApp {
 
      const inquiriesResult = this.canUseInquiryMessaging(user)
        ? await supabase.from('property_inquiries')
-         .select('id, user_id, property_id, project_id, name, message, status, reply_body, replied_at, created_at, properties(title, reference_number), projects(name)')
+         .select('id, user_id, property_id, project_id, name, phone, email, message, status, reply_body, replied_at, created_at, properties(title, reference_number), projects(name)')
          .order('created_at', { ascending: false })
          .limit(100)
        : { data: [], error: null };
@@ -1055,7 +1100,7 @@ class AlMahaApp {
       const replyMarkup = this.renderInquiryConversation(inquiry, inquiryMessages.get(inquiry.id) || [], user);
       return `<article class="profile-inquiry-card">
         <div class="profile-inquiry-heading"><div><span class="admin-record-type">${isOutgoing ? 'Your enquiry' : 'Customer enquiry'}</span><h3>${escapeHtml(propertyName)}</h3>${reference ? `<p>Reference ${escapeHtml(reference)}</p>` : ''}</div><span class="admin-status">${escapeHtml(new Date(inquiry.created_at).toLocaleString())}</span></div>
-        ${!isOutgoing ? `<p class="profile-inquiry-contact">${escapeHtml(inquiry.name)}</p>` : ''}
+        ${!isOutgoing ? `<p class="profile-inquiry-contact">${[inquiry.name, inquiry.phone, inquiry.email].filter(Boolean).map(escapeHtml).join(' · ')}</p>` : ''}
         <p class="admin-contact-message">${escapeHtml(inquiry.message || '')}</p>
         ${replyMarkup}
       </article>`;
@@ -2127,9 +2172,12 @@ class AlMahaApp {
       mainContainer.innerHTML = `<section class="offplan-detail-page"><button class="btn-outline" id="btn-offplan-back" type="button">Back to projects</button><div class="offplan-detail-hero"><img src="${project.hero_image || media.find(item => item.is_primary)?.storage_path || 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1600&q=80'}" alt="${project.name}"><div><span class="auth-eyebrow">${project.construction_status || 'OFF-PLAN'}</span><h1>${project.name}</h1><p>${project.location || project.city || ''}</p><strong>From ${this.formatPrice(Number(project.starting_price || 0), project.currency || 'AED')}</strong><button class="btn-primary" id="btn-project-interest" type="button">Register interest</button></div></div><div class="offplan-detail-grid"><section><h2>About the project</h2><p>${project.description || 'Project details will be available shortly.'}</p><h2>Unit types</h2><div class="offplan-unit-list">${units.map(unit => `<article><strong>${unit.name}</strong><span>${unit.bedrooms ?? '-'} bed · ${unit.bathrooms ?? '-'} bath · ${unit.min_area_sqft || '-'} sqft</span><b>From ${this.formatPrice(Number(unit.starting_price || 0), project.currency || 'AED')}</b></article>`).join('') || '<p>Unit types to be announced.</p>'}</div><h2>Payment plan</h2><div class="offplan-payment-list">${payments.map(payment => `<div><strong>${payment.percentage}%</strong><span>${payment.stage}</span><p>${payment.description || ''}</p></div>`).join('') || `<p>${project.payment_plan || 'Payment plan to be announced.'}</p>`}</div></section><aside><h2>Project details</h2><dl><div><dt>Developer</dt><dd>${project.developers?.name || 'N/A'}</dd></div><div><dt>Handover</dt><dd>${project.handover_date || 'TBA'}</dd></div><div><dt>Progress</dt><dd>${project.construction_progress || 0}%</dd></div></dl><h2>Amenities</h2><div class="offplan-amenities">${amenities.map(item => `<span>${item.amenity_name}</span>`).join('') || '<span>Details coming soon</span>'}</div><form class="offplan-interest-form" id="offplan-interest-form" hidden><h2>Register interest</h2><textarea name="message" maxlength="3000" placeholder="Tell us what you are looking for" required></textarea><label><input name="consent" type="checkbox" required> I consent to be contacted through the website about this project.</label><button class="btn-primary" type="submit">Send enquiry</button><p class="auth-status" id="offplan-interest-status" role="status"></p></form></aside></div></section>`;
       document.getElementById('btn-offplan-back').addEventListener('click', () => this.renderOffPlanPage());
       const interestForm = document.getElementById('offplan-interest-form');
+      if (!store.getState().user?.id) {
+        interestForm.querySelector('h2').insertAdjacentHTML('afterend', renderGuestContactFields());
+      }
       document.getElementById('btn-project-interest').addEventListener('click', () => {
         interestForm.hidden = false;
-        if (!this.canUseInquiryMessaging(store.getState().user)) {
+        if (store.getState().user?.id && !this.canUseInquiryMessaging(store.getState().user)) {
           document.getElementById('offplan-interest-status').textContent = 'Sign in with an email-confirmed, administrator-approved account to send an enquiry.';
         }
       });
@@ -2139,7 +2187,7 @@ class AlMahaApp {
         const form = new FormData(formElement);
         const status = document.getElementById('offplan-interest-status');
         const inquiryUser = store.getState().user;
-        if (!this.canUseInquiryMessaging(inquiryUser)) {
+        if (inquiryUser?.id && !this.canUseInquiryMessaging(inquiryUser)) {
           status.textContent = 'Sign in with an email-confirmed, administrator-approved account to send an enquiry.';
           return;
         }
@@ -2151,14 +2199,30 @@ class AlMahaApp {
         const submitButton = formElement.querySelector('button[type="submit"]');
         submitButton.disabled = true;
         try {
+          const guestContact = inquiryUser?.id ? null : getGuestContact(formElement);
+          const senderName = inquiryUser?.id
+            ? [inquiryUser.firstName, inquiryUser.lastName].filter(Boolean).join(' ') || 'User'
+            : guestContact.name;
+          const senderPhone = inquiryUser?.id ? inquiryUser.phone || '' : guestContact.phone;
+          const senderEmail = inquiryUser?.id ? inquiryUser.email || '' : '';
+          if (!senderName || !senderPhone) {
+            status.textContent = 'Enter your first name, last name, and a valid phone number.';
+            submitButton.disabled = false;
+            return;
+          }
           const { error } = await supabase.from('property_inquiries').insert({
-            project_id: project.id, user_id: inquiryUser.id,
-            name: [inquiryUser.firstName, inquiryUser.lastName].filter(Boolean).join(' ') || 'User',
-            email: inquiryUser.email, phone: inquiryUser.phone || '',
+            project_id: project.id,
+            ...(inquiryUser?.id ? { user_id: inquiryUser.id } : {}),
+            name: senderName, email: senderEmail, phone: senderPhone,
             message, consent: true
           });
           if (error) throw error;
-          this.showMessageConfirmation(status, 'Enquiry sent. Continue the conversation in Messages in your profile.');
+          this.showMessageConfirmation(
+            status,
+            inquiryUser?.id
+              ? 'Enquiry sent. Continue the conversation in Messages in your profile.'
+              : 'Enquiry sent. The listing team will contact you using the details provided.'
+          );
         } catch (error) {
           status.textContent = error.message || 'Unable to send the enquiry.';
           submitButton.disabled = false;
@@ -4314,6 +4378,7 @@ class AlMahaApp {
       this.showPropertyMediaManager(property.id, property.title);
     });
     const user = store.getState().user;
+    const isGuest = !user?.id;
     if (user?.id && canRequest) {
       supabase.rpc('can_manage_property_media', { target_property_id: property.id })
         .then(({ data, error }) => {
@@ -4406,7 +4471,7 @@ class AlMahaApp {
         return;
       }
 
-      if (!this.canUseInquiryMessaging(user)) {
+      if (user?.id && !this.canUseInquiryMessaging(user)) {
         requestPanel.innerHTML = '<p class="property-gallery-request-status" role="status">Sign in with an email-confirmed, administrator-approved account to send an enquiry through the website.</p><button class="btn-outline" type="button" data-request-back>Back to photos</button>';
         requestPanel.querySelector('[data-request-back]').addEventListener('click', () => { mode = 'gallery'; renderRequestPanel(); });
         return;
@@ -4417,9 +4482,10 @@ class AlMahaApp {
       requestPanel.innerHTML = `
         <h3>${actionLabel}</h3>
         <form class="property-inquiry-form">
+          ${isGuest ? renderGuestContactFields() : ''}
           <label>Message<textarea name="message" maxlength="3000" required>${defaultMessage}</textarea></label>
           <label class="property-inquiry-consent"><input name="consent" type="checkbox" required><span>I consent to be contacted through the website about this property.</span></label>
-          <p>Continue the conversation in Messages in your profile.</p>
+          <p>${isGuest ? 'The listing team will follow up using your contact details.' : 'Continue the conversation in Messages in your profile.'}</p>
           <button class="btn-primary" type="submit">Send request</button>
           <button class="btn-outline" type="button" data-request-back>Back to photos</button>
           <p class="property-gallery-request-status" role="status"></p>
@@ -4436,21 +4502,41 @@ class AlMahaApp {
           status.textContent = 'Write a message before sending.';
           return;
         }
+        if (user?.id && !this.canUseInquiryMessaging(user)) {
+          status.textContent = 'Sign in with an email-confirmed, administrator-approved account to send an enquiry through the website.';
+          return;
+        }
+        const guestContact = user?.id ? null : getGuestContact(form);
+        const senderName = user?.id
+          ? [user.firstName, user.lastName].filter(Boolean).join(' ') || 'User'
+          : guestContact.name;
+        const senderPhone = user?.id ? user.phone || '' : guestContact.phone;
+        const senderEmail = user?.id ? user.email || '' : '';
+        if (!senderName || !senderPhone) {
+          status.textContent = 'Enter your first name, last name, and a valid phone number.';
+          return;
+        }
         submitButton.disabled = true;
         status.textContent = 'Sending your request...';
         try {
           const { error } = await supabase.from('property_inquiries').insert({
             property_id: property.id,
             agent_id: property.agentId || null,
-            user_id: user.id,
-            name: [user.firstName, user.lastName].filter(Boolean).join(' ') || 'User',
-            phone: user.phone || '',
-            email: user.email,
+            ...(user?.id ? { user_id: user.id } : {}),
+            name: senderName,
+            phone: senderPhone,
+            email: senderEmail,
             message: `${mode === 'viewing' ? 'Viewing request' : 'Contact request'}\n\n${message}`,
             consent: form.elements.consent.checked
           });
           if (error) throw error;
-          this.showMessageConfirmation(status, 'Request sent. Continue the conversation in Messages in your profile.', overlay);
+          this.showMessageConfirmation(
+            status,
+            user?.id
+              ? 'Request sent. Continue the conversation in Messages in your profile.'
+              : 'Request sent. The listing team will contact you using the details provided.',
+            overlay
+          );
         } catch (error) {
           status.textContent = error.message || 'Unable to send your request. Please try again.';
           submitButton.disabled = false;

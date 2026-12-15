@@ -16,8 +16,11 @@ function createApp(supabase = {}, setTimeout = () => {}) {
     console,
     setTimeout
   };
-  vm.runInNewContext(`${source}\nglobalThis.App = AlMahaApp;`, context, { filename: file });
-  return Object.create(context.App.prototype);
+  vm.runInNewContext(`${source}\nglobalThis.App = AlMahaApp; globalThis.getGuestContact = getGuestContact; globalThis.renderGuestContactFields = renderGuestContactFields;`, context, { filename: file });
+  const app = Object.create(context.App.prototype);
+  app.getGuestContact = context.getGuestContact;
+  app.renderGuestContactFields = context.renderGuestContactFields;
+  return app;
 }
 
 test('only approved accounts with confirmed email can use messaging', () => {
@@ -28,18 +31,63 @@ test('only approved accounts with confirmed email can use messaging', () => {
   assert.equal(app.canUseInquiryMessaging({ id: 'a', emailConfirmed: true, verificationStatus: 'approved' }), true);
 });
 
+test('guest contact form collects first and last names with a selectable international dialing code', () => {
+  const app = createApp();
+  const markup = app.renderGuestContactFields();
+  assert.match(markup, /name="firstName"/);
+  assert.match(markup, /name="lastName"/);
+  assert.match(markup, /name="countryCode"/);
+  assert.match(markup, /United Arab Emirates \(\+971\)/);
+  assert.match(markup, /No account or registration needed/);
+  assert.doesNotMatch(markup, /name="email"/);
+  const contact = app.getGuestContact({
+    elements: {
+      firstName: { value: ' Jane ' },
+      lastName: { value: ' Doe ' },
+      countryCode: { value: '+971' },
+      phoneNumber: { value: '050 123 4567' }
+    }
+  });
+  assert.equal(contact.name, 'Jane Doe');
+  assert.equal(contact.phone, '+971501234567');
+
+  const invalidContact = app.getGuestContact({
+    elements: {
+      firstName: { value: 'Jane' },
+      lastName: { value: 'Doe' },
+      countryCode: { value: '+971' },
+      phoneNumber: { value: '123' }
+    }
+  });
+  assert.equal(invalidContact.phone, '');
+});
+
 test('thread renders earlier replies and escaped messages for both participants', () => {
   const app = createApp();
-  const inquiry = { id: 'thread', user_id: 'buyer', reply_body: 'Earlier', replied_at: '2026-01-01T00:00:00Z' };
+  const inquiry = {
+    id: 'thread', user_id: 'buyer', name: 'Jane Doe', phone: '+971501234567',
+    email: 'jane@example.com', reply_body: 'Earlier', replied_at: '2026-01-01T00:00:00Z'
+  };
   const messages = [{ sender_id: 'agent', body: '<script>bad</script>', created_at: '2026-01-02T00:00:00Z' }];
   const user = { id: 'buyer', emailConfirmed: true, verificationStatus: 'approved' };
   const html = app.renderInquiryConversation(inquiry, messages, user);
   assert.match(html, /Earlier/);
+  assert.match(html, /Jane Doe · \+971501234567 · jane@example\.com/);
   assert.match(html, /Listing team/);
   assert.match(html, /&lt;script&gt;bad&lt;\/script&gt;/);
   assert.match(html, /data-inquiry-reply/);
   assert.doesNotMatch(html, /<script>bad/);
   assert.doesNotMatch(app.renderInquiryConversation({ id: 'old', user_id: null }, [], user), /mailto:|data-inquiry-reply/);
+});
+
+test('guest enquiry conversations show contact details and explain follow-up', () => {
+  const app = createApp();
+  const html = app.renderInquiryConversation({
+    id: 'guest-thread', user_id: null, name: '<Guest>', phone: '+971501234567', email: 'guest@example.com'
+  }, [], { id: 'admin' });
+  assert.match(html, /&lt;Guest&gt; · \+971501234567 · guest@example\.com/);
+  assert.match(html, /listing team will follow up using the contact details provided/);
+  assert.doesNotMatch(html, /data-inquiry-reply/);
 });
 
 test('loads all message pages and reports query errors', async () => {
